@@ -36,3 +36,14 @@ Thumbs.db
 # Test outputs
 test_predictions.csv
 test_results.csv
+
+# Generated pentagon training variants
+pentagon/augmented_images/
+pentagon/fresh_test_v1_images/
+pentagon/fresh_test_v2_images/
+
+# Pentagon generated outputs and review sheets (the sheets embed participant images)
+pentagon/eval/
+pentagon/train_augmented_*.csv
+pentagon/fresh_test_*.xlsx
+.Rhistory

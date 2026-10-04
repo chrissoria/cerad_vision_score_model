@@ -1,0 +1,213 @@
+# PentagonScore Next Tasks
+
+Updated: 2026-10-04 (locked model, status). Task list written 2026-08-06; it
+supersedes the 2026-08-05 list, whose items are all complete (expanded holdout,
+targeted side-count examples, threshold sweep).
+
+## Where Things Stand
+
+Locked model (2026-10-04): `pentagon/checkpoints/pentagon_score_v1_3384.pt`, scored
+with the calibrated `min` rule at `0.60` (`0.70` is the conservative alternative).
+Trained on all 431 trainable drawings. Details in `pentagon/README.md` and
+`pentagon/cross_validation_results.md`.
+
+Numbers to quote:
+
+- Cross-validation, 401 drawings: accuracy 83.0% (95% CI 79.3-86.5%), AUC 0.882.
+  At `0.60`: sensitivity 91.7%, specificity 79.1%. At `0.70`: 80.9% / 86.9%.
+- Blind test, 30 fresh random drawings: 80.0% (95% CI 63-90%), sensitivity 83.3%,
+  specificity 77.8%.
+
+Per-head state in cross-validation (argmax). **Gain over majority** is the number
+that matters.
+
+| Head | n | Negatives | Majority | Accuracy | Gain | Neg. recall | State |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| `drawing_present` | 401 | 37 | 90.8% | 99.0% | +8.2 | 34/37 | solid |
+| `two_shapes` | 364 | 39 | 89.3% | 96.7% | +7.4 | 28/39 | solid |
+| `overlapping` | 325 | 42 | 87.1% | 92.6% | +5.5 | 27/42 | good |
+| `5_sides_left` | 325 | 81 | 75.1% | 87.4% | +12.3 | 54/81 | moderate |
+| `5_sides_right` | 324 | 114 | 64.8% | 81.8% | +17.0 | 63/114 | moderate |
+| `center_four` | 283 | 55 | 80.6% | 83.7% | +3.2 | 36/55 | weakest |
+
+It is a first-pass scorer, not an unsupervised one: it rarely fails a good drawing
+and passes roughly one failing drawing in five.
+
+Open items, none of which needs more modeling to call this version done:
+
+- **Side counting.** Drawings whose only flaw is a non-five-sided shape are caught
+  50% of the time at `0.60` (69% at `0.70`) and are the largest source of false
+  passes. More labeled participant drawings of this kind is the lever.
+- **Rotated pages.** Sideways and upside-down pages score a few points lower. Keeping
+  quarter-turn side labels when both shapes agree did not measurably fix it; a step
+  that turns pages upright before scoring is the real fix.
+- **Plain pages without the printed stimulus** (mostly Cuba). One neat drawing on such
+  a page was scored `no_drawing` in the blind test. The gate was trained on
+  stimulus-only pages and can confuse the two.
+- **Task 4**, pages with no page in frame or a cut-off drawing: still needs a policy.
+- **Human benchmark.** All labels come from one rater; a second rater on the same
+  drawings would say how 80-83% compares with human agreement.
+- **Task 7**, retraining circle and cube with EXIF-upright loading, and **Task 8**,
+  committing: not started.
+- The Qwen zero-shot comparison (`qwen_zero_shot_pentagon.py`) is a side experiment
+  and does not gate the model.
+
+The tasks below are the 2026-08-06 list with status notes; Tasks 1, 3 and 5 are done.
+
+## Task 1: Finish The `drawing_present` Gate
+
+Status: acceptance met on 2026-10-03. With 19 reference-only pages in the pool
+(`reference_no_drawing1-19`) and `no_drawing` rows oversampled 3x, the head
+catches both stimulus-only holdout pages (`1720104339100.jpg` at P(drawing) 0.390,
+`1691002368514.jpg` at 0.328) with all 44 `drawing` rows correct. More varied
+pages remain welcome; the text below is the original task.
+
+Collect **10-15 more reference-only pentagon pages** -- the printed stimulus with
+no participant copy. Variety of setting is the active ingredient, not count: the
+original 8 examples were all shot on one desk in similar light, and the model fit
+them 8/8 while scoring 0/2 on unseen pages. Vary:
+
+- surface and background (desk, clipboard, floor, bed, lap, patterned surfaces)
+- lighting (daylight, lamp, shadow across the page, glare, dim)
+- angle and framing (flat overhead, tilted, page filling the frame, page small)
+- page orientation (include several sideways and upside-down)
+- paper state (flat, curled, creased, on a stack)
+
+Name them `reference_no_drawing<N>.jpeg` and drop them in the same source folder.
+Label `drawing_present=no_drawing`, all other columns blank.
+
+**Acceptance:** `1720104339100.jpg` drops below `P(drawing)=0.5` (currently 0.566,
+down from 0.792), and `drawing_present` negative recall reaches at least 2/3 with
+no loss on the 44 `drawing` rows.
+
+## Task 2: Add Contrast Pages
+
+Collect **5-10 pages showing the reference AND a participant copy**, photographed
+in the same new settings as Task 1. Label normally, not as `no_drawing`.
+
+Without these, the model can satisfy Task 1 by learning "unfamiliar background
+implies no_drawing" rather than "no second hand-drawn pair is present". These
+pages are what force the distinction.
+
+**Acceptance:** no drop in `two_shapes` or the side-count heads after the Task 1
+retrain.
+
+## Task 3: Repair `center_four`
+
+Status: repaired with score calibration (2026-10-04): in the final cross-validation the
+head scores 83.7% against an 80.6% majority baseline and catches 36 of 55 bad crossings.
+
+Earlier status, first cross-validation: not yet repaired. Cross-validation over 41 negatives (2026-10-03) shows
+the head separates the classes (AUC 0.83) but does not beat the majority baseline
+at argmax: 81.7% against 83.0%, 17 of 41 bad crossings caught. The holdout reading
+below was within noise.
+
+Holdout reading: acceptance met on 2026-10-03, on thin evidence. With `not_center_four`
+rows oversampled 2x and 5 new staged negatives (`center_not_four5-9`, 41 in the
+pool), the head scores 88.9% against an 86.1% majority baseline and catches 3 of
+5 holdout negatives. One negative, `1685194135814.jpg`, still scores 0.87 and
+passes. More negatives in varied settings, especially six-sided and sliver
+crossings, are still worth collecting; the text below is the original task.
+
+The same pathology as `drawing_present`, same cause: 205 positive versus 36
+negative in the training pool. It answers `center_four` unconditionally and gets
+0 of 5 holdout negatives right.
+
+Collect **10-15 drawings whose crossing region is not a four-sided figure**,
+across varied settings -- two pentagons that overlap at a point, cross to form a
+triangle or a five-sided region, or barely intersect. The existing
+`center_not_four1-4.jpeg` are few and appear similarly staged; treat them as
+insufficient for the same reason the original blanks were.
+
+Retrain with `center_four` negatives oversampled to roughly 15-20% of rows, the
+ratio that worked for the gate.
+
+**Acceptance:** `center_four` gain over majority becomes positive and negative
+recall exceeds 0.
+
+## Task 4: Decide Policy For Out-Of-Frame Pages
+
+`1698342825872.jpg` is a photograph of the participant in which the page was
+never in frame. It is currently labeled `no_drawing`, and no quantity of
+reference pages will fix it -- there is nothing of the page to recognise.
+
+Options, to be decided rather than left implicit:
+
+- reject at intake with a page-detection check before scoring
+- add an explicit `page_not_visible` category
+- keep as `no_drawing` and accept it as a known unreachable case
+
+Whichever is chosen, record it in the labeling rules section of the README.
+
+## Task 5: Honest Threshold Calibration
+
+Status: done 2026-10-03. Grouped 5-fold cross-validation gives 84.0% accuracy
+(95% CI 80.1-87.7%) at a `min` threshold of `0.60`, selected identically in all
+five folds, and AUC 0.866. `0.70` gives 82.9% with fewer false passes (22 against
+40) and more false fails (38 against 16). The operating point is now a cost
+decision between those two. See `pentagon/cross_validation_results.md`. The text
+below is the original task.
+
+The `0.70` operating point was selected on the holdout, which also selected the
+checkpoint. Calibrating on the grouped validation split was tried and failed to
+transfer -- it picked `0.30`, worth 59.6% on the holdout against a holdout-optimal
+74.5%. Sixty-five validation drawings cannot pin a threshold.
+
+Run **grouped k-fold cross-validation** (5 folds, every drawing held out exactly
+once). It yields both a calibrated threshold and an unbiased estimate without
+sacrificing training data, at roughly 5x one training run.
+
+Required before any number leaves the team. Optional while this stays a pilot.
+
+## Task 6: Build Probe Sets For The Rare Classes
+
+The fixed holdout contains 3 `no_drawing` rows and 5 `not_center_four` rows. That
+cannot measure whether Tasks 1 and 3 worked -- a complete fix shows up as 3 rows.
+
+Build small dedicated probe sets, roughly 15 rows each, held out from training
+and reported alongside the main holdout. Do **not** add them to
+`holdout_expanded_v1.csv`; that split has already judged eight model variants and
+should stay frozen.
+
+## Task 7: Retrain Circle And Cube
+
+Both share the engine and the same photo corpus, so both have been training on
+sideways images. Their existing checkpoints remain valid -- inference reads
+`exif_transpose` from checkpoint metadata and loads legacy checkpoints the way
+they were trained -- but they have never seen upright pages.
+
+Retrain both, then regenerate the held-out metrics in `circle/README.md` and
+`cube/README.md`. Their heads are all orientation-invariant, so expect a smaller
+effect than pentagon saw, but "expect" is doing work there.
+
+While retraining, check both for the constant-predictor pathology using gain over
+majority rather than raw accuracy. `circle/train_data.csv` has 19 `no_drawing`
+rows out of 289, a similar imbalance to the one that broke the pentagon gate.
+
+## Task 8: Commit
+
+Nothing from 2026-08-06 is committed. The working tree also carries unrelated
+cube changes that predate this work, so commit selectively rather than `git add -A`.
+
+New files: `evaluate_pentagon_holdout.py`, `pentagon/pilot_test_orientation_results.md`.
+Modified: `dinov2_cube_classifier.py` (EXIF loading, grouped splits, checkpoint
+metadata), `dinov2_pentagon_classifier.py` (score rules), `pentagon/README.md`,
+`pentagon/train_data.csv`, `pentagon/test_data.csv`, the workbook.
+
+Workbook backups from this session:
+`/private/tmp/pentagon_labels_before_no_drawing_append_20260806.xlsx` and
+`/private/tmp/pentagon_labels_before_reference_nd_20260806.xlsx`.
+
+## Standing Guidance
+
+- Judge a head by **gain over its majority-class baseline**, never by raw
+  accuracy. Both failures found on 2026-08-06 were invisible in the accuracy
+  column and obvious in that one.
+- When a class fails, check whether the examples are **diverse** before
+  concluding there are too few. Eighteen similar photographs did nothing; six
+  varied ones moved the head.
+- Oversampling and class weighting fix a constant predictor only when there is
+  something generalisable to learn. They are a multiplier on diverse data, not a
+  substitute for it.
+- At `n=47`, one holdout row is 2.1 points. Prefer AUC and paired bootstrap
+  comparisons over threshold-selected accuracy when ranking models.

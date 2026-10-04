@@ -43,7 +43,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 from torch.utils.data import DataLoader, Dataset
 from torchvision import transforms
-from PIL import Image
+from PIL import Image, ImageOps
 from tqdm import tqdm
 
 # Hugging Face imports
@@ -109,6 +109,7 @@ DIMENSION_CONFIG = {
 
 # List of dimensions in order
 DIMENSIONS = list(DIMENSION_CONFIG.keys())
+IGNORE_INDEX = -100
 
 
 def get_category_descriptions() -> Dict[str, Dict[str, str]]:
@@ -140,6 +141,50 @@ def set_seed(seed: int = 42):
 # =============================================================================
 # DATA HANDLING
 # =============================================================================
+
+def load_image(image_path, apply_exif: bool = True) -> Image.Image:
+    """Open an image, optionally honouring the EXIF orientation tag.
+
+    Phone cameras record rotation as EXIF metadata rather than rotating the
+    stored pixels, and PIL does not apply it. In the CERAD photo corpus most
+    images carry Orientation=6 ("rotate 90 degrees CW to display"), so loading
+    them raw feeds the model sideways pages while any normal image viewer --
+    including whatever a labeller used -- shows them upright.
+
+    Note that this cannot fix images with no EXIF orientation tag; for those,
+    uprightness is unknowable from metadata and must come from augmentation or
+    manual correction.
+
+    `apply_exif=False` reproduces the original sideways loading, which is what
+    checkpoints trained before this fix expect. Inference selects the right mode
+    from checkpoint metadata rather than guessing -- see `classify`.
+    """
+    image = Image.open(image_path)
+    if apply_exif:
+        image = ImageOps.exif_transpose(image)
+    return image.convert("RGB")
+
+
+def resolve_split_groups(labels_df: pd.DataFrame) -> Optional[pd.Series]:
+    """Group key keeping related rows on the same side of the train/val split.
+
+    Augmented datasets contain several variants of one underlying drawing, and
+    splitting them by row leaks: the 0-degree copy can train while the 180-degree
+    copy validates. Groups come from an explicit `group` column when present,
+    otherwise from the `filename` stem before a `__variant` suffix.
+
+    Returns None when every row is its own group, so ungrouped datasets keep the
+    original row-shuffle split exactly.
+    """
+    if "group" in labels_df.columns:
+        groups = labels_df["group"].astype(str)
+    elif "filename" in labels_df.columns:
+        groups = labels_df["filename"].astype(str).str.split("__").str[0]
+    else:
+        return None
+
+    return None if groups.nunique() == len(labels_df) else groups
+
 
 class MultiLabelDrawingDataset(Dataset):
     """Dataset for multi-label cube drawing classification."""
@@ -191,7 +236,7 @@ class MultiLabelDrawingDataset(Dataset):
         else:
             image_path = self.image_dir / image_path_str
 
-        image = Image.open(image_path).convert("RGB")
+        image = load_image(image_path)
         image = self.transform(image)
 
         # Get labels for each dimension
@@ -202,7 +247,8 @@ class MultiLabelDrawingDataset(Dataset):
             # Handle empty/NaN values
             if pd.isna(value) or value == "" or value is None:
                 if self.dimension_config[dim]["na_allowed"]:
-                    value = "na"
+                    labels[dim] = IGNORE_INDEX
+                    continue
                 else:
                     raise ValueError(f"Dimension '{dim}' requires a value for image {row['image']}")
 
@@ -367,12 +413,20 @@ def apply_lora(model: DINOv2MultiHeadClassifier, r: int = 8, alpha: int = 16, dr
 class LabelSmoothingCrossEntropy(nn.Module):
     """Cross-entropy with label smoothing."""
 
-    def __init__(self, smoothing: float = 0.1):
+    def __init__(self, smoothing: float = 0.1, ignore_index: int = IGNORE_INDEX):
         super().__init__()
         self.smoothing = smoothing
         self.confidence = 1.0 - smoothing
+        self.ignore_index = ignore_index
 
     def forward(self, pred: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
+        valid_mask = target.ne(self.ignore_index)
+        if not valid_mask.any():
+            return pred.sum() * 0.0
+
+        pred = pred[valid_mask]
+        target = target[valid_mask]
+
         log_probs = F.log_softmax(pred, dim=-1)
         n_classes = pred.size(-1)
         true_dist = torch.zeros_like(log_probs)
@@ -419,7 +473,7 @@ def train_epoch(
     model.train()
     total_loss = 0.0
     correct = {dim: 0 for dim in dimensions}
-    total = 0
+    total = {dim: 0 for dim in dimensions}
 
     pbar = tqdm(dataloader, desc="Training")
     for images, labels in pbar:
@@ -440,17 +494,22 @@ def train_epoch(
         optimizer.step()
 
         total_loss += loss.item()
-        total += labels.size(0)
-
         # Calculate accuracy per dimension
         for i, dim in enumerate(dimensions):
             _, predicted = logits[dim].max(1)
-            correct[dim] += predicted.eq(labels[:, i]).sum().item()
+            valid_mask = labels[:, i].ne(IGNORE_INDEX)
+            if valid_mask.any():
+                correct[dim] += predicted[valid_mask].eq(labels[valid_mask, i]).sum().item()
+                total[dim] += valid_mask.sum().item()
 
-        avg_acc = sum(correct.values()) / (len(dimensions) * total) * 100
+        total_labels = sum(total.values())
+        avg_acc = sum(correct.values()) / total_labels * 100 if total_labels else 0.0
         pbar.set_postfix({"loss": f"{total_loss / (pbar.n + 1):.4f}", "avg_acc": f"{avg_acc:.1f}%"})
 
-    accuracies = {dim: 100 * correct[dim] / total for dim in dimensions}
+    accuracies = {
+        dim: 100 * correct[dim] / total[dim] if total[dim] else float("nan")
+        for dim in dimensions
+    }
     return total_loss / len(dataloader), accuracies
 
 
@@ -465,7 +524,7 @@ def validate(
     model.eval()
     total_loss = 0.0
     correct = {dim: 0 for dim in dimensions}
-    total = 0
+    total = {dim: 0 for dim in dimensions}
 
     with torch.no_grad():
         for images, labels in tqdm(dataloader, desc="Validation"):
@@ -480,13 +539,17 @@ def validate(
                 loss += criterion(logits[dim], dim_labels)
 
             total_loss += loss.item()
-            total += labels.size(0)
-
             for i, dim in enumerate(dimensions):
                 _, predicted = logits[dim].max(1)
-                correct[dim] += predicted.eq(labels[:, i]).sum().item()
+                valid_mask = labels[:, i].ne(IGNORE_INDEX)
+                if valid_mask.any():
+                    correct[dim] += predicted[valid_mask].eq(labels[valid_mask, i]).sum().item()
+                    total[dim] += valid_mask.sum().item()
 
-    accuracies = {dim: 100 * correct[dim] / total for dim in dimensions}
+    accuracies = {
+        dim: 100 * correct[dim] / total[dim] if total[dim] else float("nan")
+        for dim in dimensions
+    }
     return total_loss / len(dataloader), accuracies
 
 
@@ -543,7 +606,7 @@ def train_model(
         history["train_acc"].append(train_acc)
         history["val_acc"].append(val_acc)
 
-        avg_val_acc = sum(val_acc.values()) / len(val_acc)
+        avg_val_acc = float(np.nanmean(list(val_acc.values())))
 
         print(f"Train Loss: {train_loss:.4f}")
         print(f"Train Acc:  {' | '.join(f'{d}: {a:.1f}%' for d, a in train_acc.items())}")
@@ -558,6 +621,8 @@ def train_model(
                 "model_state_dict": model.state_dict(),
                 "val_acc": val_acc,
                 "avg_val_acc": avg_val_acc,
+                "dimension_config": DIMENSION_CONFIG,
+                "exif_transpose": True,
             }, save_path)
             print(f"Saved best model (avg_val_acc: {avg_val_acc:.2f}%)")
 
@@ -578,10 +643,11 @@ def predict_single(
     image_path: str,
     device: torch.device,
     use_tta: bool = True,
+    apply_exif: bool = True,
 ) -> Dict[str, Dict[str, float]]:
     """Predict all dimensions for a single image."""
     model.eval()
-    image = Image.open(image_path).convert("RGB")
+    image = load_image(image_path, apply_exif=apply_exif)
 
     if use_tta:
         tta_transforms = get_tta_transforms()
@@ -630,6 +696,13 @@ def classify(
 
     model, metadata = load_trained_model(model_path, device)
 
+    # Checkpoints trained before the EXIF fix expect sideways images; those saved
+    # after it record exif_transpose=True. Absent metadata means legacy.
+    apply_exif = bool(metadata.get("exif_transpose", False))
+    if not apply_exif:
+        print("Note: checkpoint predates the EXIF orientation fix; loading images "
+              "sideways to match how it was trained. Retrain to use upright images.")
+
     image_extensions = {".jpg", ".jpeg", ".png", ".bmp", ".webp", ".gif", ".tiff"}
 
     if isinstance(input_data, (str, Path)):
@@ -648,7 +721,7 @@ def classify(
     # Classify each image
     results = []
     for image_path in tqdm(image_paths, desc="Classifying"):
-        preds = predict_single(model, str(image_path), device, use_tta)
+        preds = predict_single(model, str(image_path), device, use_tta, apply_exif=apply_exif)
 
         row = {"image": image_path.name}
 
@@ -708,11 +781,25 @@ def run_lpft_training(
     if missing:
         raise ValueError(f"Missing required columns: {missing}")
 
-    # Train/val split
-    labels_df = labels_df.sample(frac=1, random_state=seed).reset_index(drop=True)
-    split_idx = int(len(labels_df) * (1 - val_split))
-    train_df = labels_df.iloc[:split_idx]
-    val_df = labels_df.iloc[split_idx:]
+    # Train/val split. Grouped datasets split by group so that variants of the
+    # same drawing cannot straddle the split; ungrouped datasets keep the
+    # original row-level shuffle exactly.
+    groups = resolve_split_groups(labels_df)
+    if groups is None:
+        labels_df = labels_df.sample(frac=1, random_state=seed).reset_index(drop=True)
+        split_idx = int(len(labels_df) * (1 - val_split))
+        train_df = labels_df.iloc[:split_idx]
+        val_df = labels_df.iloc[split_idx:]
+    else:
+        unique_groups = pd.Series(groups.unique())
+        shuffled = unique_groups.sample(frac=1, random_state=seed).reset_index(drop=True)
+        n_train = int(len(shuffled) * (1 - val_split))
+        train_groups = set(shuffled.iloc[:n_train])
+        in_train = groups.isin(train_groups)
+        train_df = labels_df[in_train].reset_index(drop=True)
+        val_df = labels_df[~in_train].reset_index(drop=True)
+        print(f"Grouped split: {len(unique_groups)} groups "
+              f"({len(train_groups)} train / {len(unique_groups) - len(train_groups)} val)")
 
     print(f"Training samples: {len(train_df)}")
     print(f"Validation samples: {len(val_df)}")
@@ -795,6 +882,7 @@ def run_lpft_training(
         "dimension_config": DIMENSION_CONFIG,
         "lora_r": lora_r,
         "lora_alpha": lora_alpha,
+        "exif_transpose": True,
     }, final_path)
     print(f"\nFinal model saved to: {final_path}")
 

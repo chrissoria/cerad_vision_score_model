@@ -2,7 +2,7 @@
 DINOv2 Multi-Head Image Classifier for Pentagon Drawing Analysis.
 
 This starter reuses the cube classifier training/inference engine with an
-overlapping-pentagons label schema. Confirm the scoring dimensions
+overlapping-shapes label schema. Confirm the scoring dimensions
 in pentagon/README.md before training a production checkpoint.
 """
 
@@ -20,13 +20,13 @@ PENTAGON_DIMENSION_CONFIG = {
         },
         "na_allowed": False,
     },
-    "two_pents": {
-        "categories": ["two_pents", "not_two_pents"],
+    "two_shapes": {
+        "categories": ["two_shapes", "not_two_shapes"],
         "descriptions": {
-            "two_pents": "Two recognizable pentagons are present",
-            "not_two_pents": "Two recognizable pentagons are not present",
+            "two_shapes": "Two recognizable shapes are present",
+            "not_two_shapes": "Two recognizable shapes are not present",
         },
-        "na_allowed": False,
+        "na_allowed": True,
     },
     "overlapping": {
         "categories": ["overlapping", "not_overlapping"],
@@ -34,7 +34,7 @@ PENTAGON_DIMENSION_CONFIG = {
             "overlapping": "The two pentagons overlap",
             "not_overlapping": "The two pentagons do not overlap",
         },
-        "na_allowed": False,
+        "na_allowed": True,
     },
     "center_four": {
         "categories": ["center_four", "not_center_four"],
@@ -42,19 +42,169 @@ PENTAGON_DIMENSION_CONFIG = {
             "center_four": "The overlap/crossing area creates a four-sided figure",
             "not_center_four": "The overlap/crossing area does not create a four-sided figure",
         },
-        "na_allowed": False,
+        "na_allowed": True,
+    },
+    "5_sides_left": {
+        "categories": ["five_sides", "not_five_sides"],
+        "descriptions": {
+            "five_sides": "The left shape has five distinct sides",
+            "not_five_sides": "The left shape does not have five distinct sides",
+        },
+        "na_allowed": True,
+    },
+    "5_sides_right": {
+        "categories": ["five_sides", "not_five_sides"],
+        "descriptions": {
+            "five_sides": "The right shape has five distinct sides",
+            "not_five_sides": "The right shape does not have five distinct sides",
+        },
+        "na_allowed": True,
     },
 }
 
 
-def add_score_columns(results_df):
-    """Add derived 0-3 training score and collapsed 0-1 final score."""
-    point_two_pents = results_df["two_pents_pred"].eq("two_pents").astype(int)
-    point_overlapping = results_df["overlapping_pred"].eq("overlapping").astype(int)
-    point_center_four = results_df["center_four_pred"].eq("center_four").astype(int)
+def get_pentagon_train_transforms(image_size: int = 224):
+    """Training transforms that preserve pentagon left/right semantics."""
+    return engine.transforms.Compose([
+        engine.transforms.RandomResizedCrop(image_size, scale=(0.9, 1.0), ratio=(0.9, 1.1)),
+        engine.transforms.RandomRotation(degrees=7, fill=(255, 255, 255)),
+        engine.transforms.ColorJitter(brightness=0.15, contrast=0.15, saturation=0.05),
+        engine.transforms.ToTensor(),
+        engine.transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]),
+    ])
 
-    results_df["training_score_pred"] = point_two_pents + point_overlapping + point_center_four
-    results_df["final_score_pred"] = results_df["training_score_pred"].eq(3).astype(int)
+
+def get_pentagon_val_transforms(image_size: int = 224):
+    """Validation transforms for pentagon drawings."""
+    return engine.transforms.Compose([
+        engine.transforms.Resize(int(image_size * 1.14)),
+        engine.transforms.CenterCrop(image_size),
+        engine.transforms.ToTensor(),
+        engine.transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]),
+    ])
+
+
+def get_pentagon_tta_transforms(image_size: int = 224):
+    """TTA transforms without horizontal flips."""
+    return [get_pentagon_val_transforms(image_size)]
+
+
+# Positive category per scoring head, used by the component-probability rule.
+POSITIVE_CATEGORY = {
+    "two_shapes": "two_shapes",
+    "overlapping": "overlapping",
+    "center_four": "center_four",
+    "5_sides_left": "five_sides",
+    "5_sides_right": "five_sides",
+}
+
+
+DEFAULT_PRODUCT_THRESHOLD = 0.5
+DEFAULT_MIN_THRESHOLD = 0.60
+
+# Heads whose negative class was oversampled in training, with the factor. Oversampling
+# shifts a head's scores toward the negative answer; scoring undoes that known shift so one
+# threshold means the same thing for every head. Must match --oversample in
+# build_pentagon_augmented_csv.py. `drawing_present` is oversampled too but is deliberately
+# left alone: the gate depends on that shift to recognise stimulus-only pages.
+DEFAULT_SCORE_CALIBRATION = {"center_four": 2.0}
+
+
+def parse_score_calibration(spec, checkpoint=None):
+    """Resolve a --score_calibration value into a {head: factor} dict.
+
+    "checkpoint" reads the `score_calibration` field saved with the model (none if
+    absent, so checkpoints trained without oversampling are scored as before);
+    "none" disables it; otherwise "head=factor[,head=factor]".
+    """
+    if spec is None or spec == "checkpoint":
+        return dict((checkpoint or {}).get("score_calibration", {}))
+    if spec == "none":
+        return {}
+    return {head: float(factor) for head, factor in (item.split("=") for item in spec.split(","))}
+
+
+def apply_score_calibration(results_df, calibration):
+    """Undo training-time oversampling in the positive-class probabilities, in place.
+
+    A head trained with its negative class repeated k times reports p; the probability
+    under the natural class balance is k*p / (k*p + 1 - p). The reported value is kept in
+    a `<column>_raw` column, and `<head>_pred` stays the model's own most likely answer.
+    """
+    for head, factor in (calibration or {}).items():
+        positive = POSITIVE_CATEGORY[head]
+        negative = next(c for c in PENTAGON_DIMENSION_CONFIG[head]["categories"] if c != positive)
+        column = f"{head}_{positive}"
+        if f"{column}_raw" in results_df.columns:
+            continue
+        raw = results_df[column].astype(float)
+        results_df[f"{column}_raw"] = raw
+        adjusted = factor * raw / (factor * raw + (1 - raw))
+        results_df[column] = adjusted.round(6)
+        results_df[f"{head}_{negative}"] = (1 - adjusted).round(6)
+    return results_df
+
+
+def add_score_columns(results_df, score_threshold=None, score_rule="min", score_calibration=None):
+    """Add the 0-5 training score, the joint pass probability, and the 0-1 final score.
+
+    Two combiner rules collapse the per-head probabilities into one pass/fail
+    decision:
+
+    `min` (default): require every head to clear the threshold independently,
+        i.e. `min(component probabilities) >= threshold`. This mirrors the CERAD
+        rubric, which is conjunctive and per-criterion, so a rejected drawing
+        names the criterion that failed and the threshold keeps the same meaning
+        across checkpoints and shapes. With a 2-way softmax per head, threshold
+        0.50 is exactly the argmax rule.
+
+    `product`: multiply the head probabilities into a single joint pass
+        probability and threshold that once. Because the heads are trained with
+        dependency masking -- `center_four` only sees overlapping drawings, the
+        side-count heads only see two-shape drawings -- each head estimates
+        P(criterion | parent satisfied), so this is the chain-rule factorization
+        of P(pass) rather than an independence assumption. It ranks slightly
+        better (AUC +0.03, 95% CI crossing zero at n=47), but its threshold is
+        implicitly a function of how many heads there are and how confident they
+        are, so it does not transfer across models. Prefer it for ordering a
+        manual-review queue, not for the pass/fail decision.
+
+    `pass_probability` is always emitted so the review queue can be ranked by it
+    regardless of which rule makes the decision.
+
+    `training_score_pred` is an argmax-based 0-5 breakdown for auditability and
+    can disagree with `final_score_pred`: the breakdown says which criteria the
+    model believes were met, the final score is the calibrated decision.
+
+    `score_calibration` ({head: factor}) corrects heads trained with an oversampled
+    negative class before either rule is applied; see `apply_score_calibration`.
+    """
+    apply_score_calibration(results_df, score_calibration)
+    drawing_present = results_df["drawing_present_pred"].eq("drawing")
+
+    points = {
+        head: results_df[f"{head}_pred"].eq(positive).astype(int)
+        for head, positive in POSITIVE_CATEGORY.items()
+    }
+    results_df["training_score_pred"] = sum(points.values()).where(drawing_present, 0)
+
+    pass_probability = results_df["drawing_present_drawing"].astype(float)
+    for head, positive in POSITIVE_CATEGORY.items():
+        pass_probability = pass_probability * results_df[f"{head}_{positive}"].astype(float)
+    results_df["pass_probability"] = pass_probability.round(6)
+
+    if score_rule == "product":
+        threshold = DEFAULT_PRODUCT_THRESHOLD if score_threshold is None else score_threshold
+        results_df["final_score_pred"] = (pass_probability >= threshold).astype(int)
+    elif score_rule == "min":
+        threshold = DEFAULT_MIN_THRESHOLD if score_threshold is None else score_threshold
+        passes = drawing_present.copy()
+        for head, positive in POSITIVE_CATEGORY.items():
+            passes &= results_df[f"{head}_{positive}"].ge(threshold)
+        results_df["final_score_pred"] = passes.astype(int)
+    else:
+        raise ValueError(f"Unknown score_rule: {score_rule!r} (expected 'product' or 'min')")
+
     return results_df
 
 
@@ -71,6 +221,9 @@ def configure_engine():
         0.5,
         True,
     )
+    engine.get_train_transforms = get_pentagon_train_transforms
+    engine.get_val_transforms = get_pentagon_val_transforms
+    engine.get_tta_transforms = get_pentagon_tta_transforms
 
 
 def main():
@@ -101,6 +254,33 @@ Examples:
     parser.add_argument("--image_path", type=str)
     parser.add_argument("--output_csv", type=str, default=None)
     parser.add_argument("--no_tta", action="store_true")
+    parser.add_argument(
+        "--score_rule",
+        type=str,
+        default="min",
+        choices=["min", "product"],
+        help="How per-head probabilities collapse into one pass/fail decision. "
+             "'min' (default) requires every criterion to clear the threshold, matching "
+             "the conjunctive CERAD rubric and naming which criterion failed; "
+             "'product' thresholds the joint pass probability -- better for ranking a "
+             "review queue, but its threshold does not transfer across models.",
+    )
+    parser.add_argument(
+        "--score_threshold",
+        type=float,
+        default=None,
+        help=f"Decision threshold. Defaults to {DEFAULT_MIN_THRESHOLD} for --score_rule min "
+             f"and {DEFAULT_PRODUCT_THRESHOLD} for --score_rule product. Under 'min', 0.50 "
+             "reproduces the plain argmax rule. Recalibrate on the validation split after retraining.",
+    )
+    parser.add_argument(
+        "--score_calibration",
+        type=str,
+        default="checkpoint",
+        help="Correction for heads trained with an oversampled negative class: 'checkpoint' "
+             "(default) uses the factors saved with the model, 'none' disables it, or give "
+             "them explicitly, e.g. 'center_four=2.0'.",
+    )
 
     args = parser.parse_args()
 
@@ -130,7 +310,13 @@ Examples:
             model_path=args.model_path,
             use_tta=not args.no_tta,
         )
-        results_df = add_score_columns(results_df)
+        checkpoint = engine.torch.load(args.model_path, map_location="cpu", weights_only=False)
+        results_df = add_score_columns(
+            results_df,
+            score_threshold=args.score_threshold,
+            score_rule=args.score_rule,
+            score_calibration=parse_score_calibration(args.score_calibration, checkpoint),
+        )
 
         output_csv = args.output_csv or "pentagon_predictions.csv"
         results_df.to_csv(output_csv, index=False)

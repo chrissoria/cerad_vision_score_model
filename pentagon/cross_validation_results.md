@@ -1,0 +1,158 @@
+# Pentagon Cross-Validation Results
+
+Two grouped 5-fold cross-validations were run on 2026-10-03. The second is the one
+to quote; the first is kept below because it is what exposed the remaining errors.
+
+In both, every trainable drawing is held out exactly once and all orientation
+variants and oversampled copies of a drawing stay in one fold. The fixed 48-row
+holdout is not used. Fold models train on 80% of the drawings, so the figures are
+slightly pessimistic for a model trained on all of them.
+
+## Final Recipe (401 drawings)
+
+Recipe: six orientation variants, `no_drawing` 3x and `not_center_four` 2x,
+side-count labels kept on quarter-turn variants when both shapes agree, 5 LP + 3
+LoRA epochs, seed 42. Scoring: `center_four` corrected for its 2x oversampling
+(`score_calibration`), then the `min` rule.
+
+```bash
+python build_pentagon_augmented_csv.py --labels_csv ./pentagon/train_data.csv \
+    --image_out_dir ./pentagon/augmented_images --output_csv ./pentagon/train_augmented_final.csv \
+    --oversample drawing_present=no_drawing:3 center_four=not_center_four:2 \
+    --quarter_turn_sides keep_if_equal --skip_missing
+python cross_validate_pentagon.py --mode run --augmented_csv ./pentagon/train_augmented_final.csv \
+    --out_dir ./pentagon/eval/cv5_final --ckpt_dir ./pentagon/checkpoints/cv5_final \
+    --score_calibration center_four=2.0
+python cross_validate_pentagon.py --mode summarize --out_dir ./pentagon/eval/cv5_final
+```
+
+401 held-out drawings: 334 participant photos (163 Cuba, 171 Rep Dom) and 67
+staged; 157 passes. The pool is the 351 drawings of the first run plus the first
+fresh batch of 50.
+
+- AUC, `min` combiner: **0.882**, bootstrap 95% CI [0.850, 0.913].
+- Nested accuracy (threshold picked on the other four folds; `0.60` in four folds,
+  `0.70` in one): **83.0%**, 95% CI [79.3%, 86.5%].
+
+| Subset, rule | n | Accuracy | Sensitivity | Specificity | FP | FN |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| All, nested | 401 | 83.0% | 86.0% | 81.1% | 46 | 22 |
+| Participant photos, nested | 334 | 83.5% | 85.4% | 82.1% | 34 | 21 |
+| All, fixed `min` 0.60 | 401 | 84.0% | 91.7% | 79.1% | 51 | 13 |
+| All, fixed `min` 0.70 | 401 | 84.5% | 80.9% | 86.9% | 32 | 30 |
+| Participant photos, fixed 0.70 | 334 | 84.7% | 81.2% | 87.4% | 24 | 27 |
+
+Accuracy is flat from 0.60 to 0.70. `0.60` (the code default) fails few good
+drawings and passes about one bad drawing in five; `0.70` evens the two error
+types out. By country, participant photos score 81.6% (Cuba) and 88.3% (Rep Dom)
+at 0.60. One row with an unjudgeable side count is counted as a fail.
+
+| Head (argmax) | n | Negatives | Majority | Accuracy | Gain | Neg. recall | Pos. recall | AUC |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `drawing_present` | 401 | 37 | 90.8% | 99.0% | +8.2 | 34/37 | 363/364 | 0.996 |
+| `two_shapes` | 364 | 39 | 89.3% | 96.7% | +7.4 | 28/39 | 324/325 | 0.913 |
+| `overlapping` | 325 | 42 | 87.1% | 92.6% | +5.5 | 27/42 | 274/283 | 0.930 |
+| `center_four` | 283 | 55 | 80.6% | 83.7% | +3.2 | 36/55 | 201/228 | 0.890 |
+| `5_sides_left` | 325 | 81 | 75.1% | 87.4% | +12.3 | 54/81 | 230/244 | 0.908 |
+| `5_sides_right` | 324 | 114 | 64.8% | 81.8% | +17.0 | 63/114 | 202/210 | 0.837 |
+
+Every head now beats its majority baseline, `center_four` included.
+
+True fails, by what was actually wrong, and the share correctly failed:
+
+| What was wrong | n | Caught at 0.60 | Caught at 0.70 |
+| --- | ---: | ---: | ---: |
+| Not two shapes | 39 | 100% | 100% |
+| Not overlapping | 42 | 98% | 100% |
+| Blank page | 37 | 92% | 97% |
+| Bad crossing + side count | 37 | 86% | 92% |
+| Bad crossing only | 18 | 67% | 72% |
+| **Side count only** | 70 | **50%** | **69%** |
+
+Drawings whose only flaw is a shape that is not five-sided remain the main source
+of false passes, and they are where `0.70` buys the most.
+
+## Blind Test (30 fresh drawings)
+
+`pentagon/fresh_test_v2_labeled.csv`: 15 Rep Dom and 15 Cuba images drawn at random
+from `pent_pic`, never used before, labeled without seeing model output, scored by
+`best_pilot_final_3180.pt` (trained on the 401 drawings above) at `min` 0.60.
+
+- Accuracy **80.0%** (24/30), 95% CI [63%, 90%]; sensitivity 83.3% (10/12),
+  specificity 77.8% (14/18); AUC 0.931. The same 80.0% at 0.70.
+- Four false passes: three drawings with a shape that is not five-sided (one on a
+  sideways page) and one three-shape drawing. Two false fails: a neat drawing on a
+  plain page with no printed stimulus, scored `no_drawing` (P(drawing) 0.18), and a
+  side-count head at 0.60.
+- `center_four` kept all 21 four-sided crossings.
+
+An earlier batch of 50 (`pentagon/fresh_test_v1_labeled.csv`), labeled with model
+output visible and scored by `best_pilot_oversample_2796` at 0.70 with no
+calibration, gave 69.4% with sensitivity 45.5%: `center_four` scored good crossings
+too low after its negatives were oversampled. That result is what motivated the
+score calibration and the 0.60 default, so it is a development result, not a test.
+
+## First Run (351 drawings, `best_pilot_oversample_2796` recipe, no score calibration)
+
+Outputs: `pentagon/eval/cv5/`. Run with `python cross_validate_pentagon.py --mode run --score_calibration none`.
+
+### Final Score
+
+351 held-out drawings (284 participant photos, 67 staged), 135 passes.
+
+- AUC, `min` combiner: **0.866**, bootstrap 95% CI [0.829, 0.902].
+- Threshold chosen on the other four folds: `0.60` in every fold.
+- Nested accuracy at that threshold: **84.0%**, 95% CI [80.1%, 87.7%].
+
+| Subset, rule | n | Accuracy | Balanced | Sensitivity | Specificity | FP | FN |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| All, nested (`min` 0.60) | 351 | 84.0% | 84.8% | 88.1% | 81.5% | 40 | 16 |
+| Participant photos, nested | 284 | 84.2% | 84.7% | 88.5% | 80.9% | 31 | 14 |
+| Staged, nested | 67 | 83.6% | 84.0% | 84.6% | 83.3% | 9 | 2 |
+| All, fixed `min` 0.70 | 351 | 82.9% | 80.8% | 71.9% | 89.8% | 22 | 38 |
+| Participant photos, fixed 0.70 | 284 | 83.8% | 82.5% | 73.0% | 92.0% | 13 | 33 |
+
+Accuracy is flat between 0.60 and 0.70; the choice is a trade. `0.60` balances the
+two error types. `0.70` halves false passes (40 to 22) at the cost of more than
+doubling false fails (16 to 38). By country, participant photos score 80.4% (Cuba,
+n=138) and 87.7% (Rep Dom, n=146) at 0.60, and 82.6% / 84.9% at 0.70.
+
+The fixed holdout's accuracy (85.1% at 0.70) was close to this; its AUC (0.914)
+was optimistic.
+
+### Per Head (argmax, pooled)
+
+| Head | n | Negatives | Majority | Accuracy | Gain | Neg. recall | Pos. recall | AUC |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `drawing_present` | 351 | 37 | 89.5% | 98.6% | +9.1 | 34/37 | 312/314 | 0.997 |
+| `two_shapes` | 314 | 35 | 88.9% | 97.1% | +8.3 | 27/35 | 278/279 | 0.942 |
+| `overlapping` | 279 | 38 | 86.4% | 88.5% | +2.2 | 16/38 | 231/241 | 0.879 |
+| `center_four` | 241 | 41 | 83.0% | 81.7% | -1.2 | 17/41 | 180/200 | 0.828 |
+| `5_sides_left` | 279 | 68 | 75.6% | 83.2% | +7.5 | 37/68 | 195/211 | 0.856 |
+| `5_sides_right` | 279 | 96 | 65.6% | 80.6% | +15.1 | 53/96 | 172/183 | 0.851 |
+
+`drawing_present` and `two_shapes` are solid; the weak `two_shapes` reading on the
+holdout (1 of 4 negatives) was a small-sample artifact. `center_four` separates
+the classes (AUC 0.83) but at argmax does not beat the majority baseline: it
+catches 17 of 41 bad crossings and wrongly rejects 20 of 200 good ones. The
+holdout's "3 of 5, gain +2.8" was within noise.
+
+### Where The Errors Are
+
+True fails, by what was actually wrong, and the share correctly failed:
+
+| What was wrong | n | Caught at 0.60 | Caught at 0.70 |
+| --- | ---: | ---: | ---: |
+| Not two shapes | 35 | 100% | 100% |
+| Not overlapping | 10 | 100% | 100% |
+| Not overlapping + side count | 28 | 93% | 100% |
+| Blank page | 37 | 95% | 95% |
+| Bad crossing + side count | 25 | 88% | 92% |
+| Bad crossing only | 16 | 56% | 81% |
+| **Side count only** | 65 | **60%** | **77%** |
+
+The gates are no longer the problem. The remaining errors are fine geometry:
+drawings whose only flaw is a shape that is not five-sided account for 26 of the
+40 false passes at 0.60 (15 of 22 at 0.70), and bad-crossing-only drawings for 7
+(3). False fails come from the same heads being unsure on good drawings: at 0.70,
+26 of 38 are a side-count head scoring lowest and 10 are `center_four`.
