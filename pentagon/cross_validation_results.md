@@ -98,19 +98,19 @@ Why not six separate cutoffs: tuned by coordinate descent on balanced accuracy,
 they reach 85.5% in-sample and 80.5% out of fold, against 83.0% out of fold for a
 single tuned threshold. The `center_four` cutoff ranged from 0.35 to 0.60 across folds.
 
-### The 0-5 criteria-met score
+### The survey's two criteria
 
-The final score is now derived from summed 0/1 point columns (one per criterion, with
-the labeling dependencies applied). On the same 401 held-out drawings at `0.70`:
+The score is reported as the survey scores it: (a) two five-sided figures that overlap,
+(b) a four-sided crossing, one point only when both are met. On the same 401 held-out
+drawings at `0.70`:
 
-- 0-5 sum: exact agreement 65.6%, within one point 90.0%, mean absolute error 0.47;
-  mean 3.08 predicted against 3.22 true.
-- Per-point agreement: `two_shapes` 96.3%, `overlapping` 91.3%, `center_four` 84.8%,
-  `5_sides_left` 86.5%, `5_sides_right` 83.0%.
-- Collapsed to 0-1 (five points or not): 84.8%, identical to the `min` rule above.
+| | Met in the labels | Accuracy | Sensitivity | Specificity | FP | FN |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| (a) two pentagons overlapping | 175 | 85.3% | 88.0% | 83.2% | 38 | 21 |
+| (b) crossing is four-sided | 228 | 84.8% | 82.5% | 87.9% | 21 | 40 |
+| Score: (a) and (b) | 157 | 84.8% | 80.9% | 87.3% | 31 | 30 |
 
-On the blind batch of 30: exact 53.3%, within one point 76.7%, mean absolute error 0.90;
-collapsed 0-1 accuracy 80.0%.
+On the blind batch of 30: (a) 80.0%, (b) 80.0%, score 80.0%.
 
 ## Blind Test (30 fresh drawings)
 

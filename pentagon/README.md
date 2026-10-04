@@ -35,41 +35,53 @@ Treat the holdout figures in the table above as selection-tuned, not as a valida
 
 See [PentagonScore Robustness Check Plan](./ROBUSTNESS_CHECK_PLAN.md) for the model, parameter, validation, and benchmarking checks to complete before production use.
 
-## Scoring Rubric
+## Scoring Rule
 
-Working English translation:
+The score is the study's item 32, "Dibujo de pentágonos (0-1)" (`cs_32`). From the scoring
+form (`Cognitive Scoring 2023-05-22 espanol.docx`) and the cognitive assessment manual:
 
-> (a) Two pentagons (figures with 5 sides) overlapping.
-> (b) The crossing point creates a four-sided figure.
+> Un punto si el sujeto dibuja: (a) dos pentágonos (figuras con 5 lados) superpuestos, Y
+> (b) el punto de cruce crea una figura de 4 lados.
 
-Operationally, a passing drawing should contain two recognizable five-sided figures that overlap, and the overlap/crossing region should form a four-sided figure. The current model decomposes this into separate heads so borderline errors can be analyzed rather than only producing a single pass/fail output.
+One point if the participant draws (a) two pentagons (five-sided figures) that overlap, and
+(b) the crossing creates a four-sided figure. There is no partial credit.
 
-## Training Score And Final Score
+The model reports the two criteria and the score:
 
-The item is scored `0-1` in the study data (`cs_32`, "Dibujo de pentagonos (0-1)"). The
-model reaches that score the way a rater does: five criteria each earn a point, the
-points are summed, and only a full five scores `1`.
-
-| Output column | Values | Earned when |
+| Output column | Values | Met when |
 | --- | --- | --- |
-| `two_shapes_point` | 0/1 | a drawing is present and it has two shapes |
-| `overlapping_point` | 0/1 | the two shapes overlap |
-| `center_four_point` | 0/1 | they overlap and the crossing region is four-sided |
-| `5_sides_left_point` | 0/1 | there are two shapes and the left one has five sides |
-| `5_sides_right_point` | 0/1 | there are two shapes and the right one has five sides |
-| `training_score_pred` | 0-5 | the sum of the five point columns |
-| `final_score_pred` | 0/1 | `1` when `training_score_pred` is 5, otherwise `0` |
+| `criterion_a_pred` | 0/1 | there are two shapes, they overlap, and both have five sides |
+| `criterion_b_pred` | 0/1 | the shapes overlap and the crossing region is four-sided |
+| `final_score_pred` | 0/1 | `1` only when (a) and (b) are both `1` |
 
-A criterion earns its point when the model's confidence in it is at least the threshold
-(`0.70` by default) and the criteria it depends on were met. That mirrors the labeling
-rules below: with no drawing nothing is earned; without two shapes the other four points
-are `0`; without an overlap `center_four_point` is `0`. The
-same points computed from a rater's labels (a blank label earns `0`) give the true 0-5 score.
+The two criteria are assembled from five finer checks, each a model head with its own 0/1
+column, kept so a failed drawing shows which check failed:
 
-Each row also carries the per-head probabilities and `pass_probability`, for ranking a
-review queue. In cross-validation the 0-5 sum matches the labels exactly on 65.6% of
-drawings and within one point on 90.0% (mean absolute error 0.47); the collapsed `0-1`
-score agrees on 84.8%.
+| Check column | Feeds | Earned when |
+| --- | --- | --- |
+| `two_shapes_point` | (a) | a drawing is present and it has two shapes |
+| `overlapping_point` | (a), (b) | the two shapes overlap |
+| `5_sides_left_point` | (a) | the left shape has five sides |
+| `5_sides_right_point` | (a) | the right shape has five sides |
+| `center_four_point` | (b) | the crossing region is four-sided |
+
+A check is earned when the model's confidence in it is at least the threshold (`0.70` by
+default) and the checks it depends on were earned: nothing without a drawing, nothing else
+without two shapes, no crossing without an overlap. Each row also carries the per-head
+probabilities and `pass_probability`, for ranking a review queue.
+
+In cross-validation (401 drawings), criterion (a) agrees with the labels on 85.3% of
+drawings, criterion (b) on 84.8%, and the score on 84.8%.
+
+Two parts of the study's procedure are outside what the model does:
+
+- **Second attempts.** The manual allows a participant to redraw and says the best drawing
+  is the one scored. The labels here treat more than two substantial shapes as
+  `not_two_shapes`, so a page with a failed first attempt and a good second one is scored
+  `0`. Not yet reconciled.
+- **Not attempted.** "Could not (physical limitation)" and "refused" are codes 666 and 777
+  on the form, taken from the interviewer's answer to item 32 (`c_32`), not from the page.
+  Score only drawings that were attempted.
 
 For `5_sides_left` and `5_sides_right`, use the center point of each shape: the shape with the smaller horizontal image coordinate is "left." If one shape is mostly above the other, still assign left/right by horizontal center.
 

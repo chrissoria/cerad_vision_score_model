@@ -176,8 +176,21 @@ def label_points(labels_df):
             for head, positive in POSITIVE_CATEGORY.items()}
 
 
+def rubric_criteria(points):
+    """The two criteria of the survey's scoring rule, from the 0/1 points.
+
+    Item 32 awards one point "si el sujeto dibuja: (a) dos pentagonos (figuras con 5
+    lados) superpuestos, Y (b) el punto de cruce crea una figura de 4 lados."
+    (a) needs two shapes that overlap and both have five sides; (b) needs the
+    crossing region to be four-sided. Works on model points and label points alike.
+    """
+    criterion_a = points["overlapping"] & points["5_sides_left"] & points["5_sides_right"] & points["two_shapes"]
+    criterion_b = points["overlapping"] & points["center_four"]
+    return criterion_a, criterion_b
+
+
 def add_score_columns(results_df, score_threshold=None, score_rule="min", score_calibration=None):
-    """Add the 0-5 training score, the joint pass probability, and the 0-1 final score.
+    """Add the per-check points, the two survey criteria, the joint pass probability, and the 0-1 score.
 
     Two combiner rules collapse the per-head probabilities into one pass/fail
     decision:
@@ -204,12 +217,13 @@ def add_score_columns(results_df, score_threshold=None, score_rule="min", score_
     `pass_probability` is always emitted so the review queue can be ranked by it
     regardless of which rule makes the decision.
 
-    Under `min` the score is built the way a rater builds it: each of the five
-    criteria earns a 0/1 point (`<head>_point`), the points sum to
-    `training_score_pred` (0-5), and `final_score_pred` is 1 only when the sum
-    is 5. See `criterion_points` for what earns a point. Under `product` the
-    point columns are still emitted, but the final score comes from the joint
-    probability and can disagree with their sum.
+    Under `min` the score follows the survey's rule for item 32: `criterion_a_pred`
+    (two five-sided figures that overlap) and `criterion_b_pred` (the crossing is
+    four-sided) are each 0/1, and `final_score_pred` is 1 only when both are 1.
+    The five `<head>_point` columns are the model's finer checks that the two
+    criteria are assembled from; see `criterion_points` and `rubric_criteria`.
+    Under `product` the same columns are emitted, but the final score comes from
+    the joint probability and can disagree with them.
 
     `score_calibration` ({head: factor}) corrects heads trained with an oversampled
     negative class before either rule is applied; see `apply_score_calibration`.
@@ -223,7 +237,9 @@ def add_score_columns(results_df, score_threshold=None, score_rule="min", score_
     points = criterion_points(results_df, point_threshold)
     for head, earned in points.items():
         results_df[f"{head}_point"] = earned
-    results_df["training_score_pred"] = sum(points.values())
+    criterion_a, criterion_b = rubric_criteria(points)
+    results_df["criterion_a_pred"] = criterion_a
+    results_df["criterion_b_pred"] = criterion_b
 
     pass_probability = results_df["drawing_present_drawing"].astype(float)
     for head, positive in POSITIVE_CATEGORY.items():
@@ -234,7 +250,7 @@ def add_score_columns(results_df, score_threshold=None, score_rule="min", score_
         threshold = DEFAULT_PRODUCT_THRESHOLD if score_threshold is None else score_threshold
         results_df["final_score_pred"] = (pass_probability >= threshold).astype(int)
     else:
-        results_df["final_score_pred"] = results_df["training_score_pred"].eq(len(points)).astype(int)
+        results_df["final_score_pred"] = (criterion_a & criterion_b).astype(int)
 
     return results_df
 

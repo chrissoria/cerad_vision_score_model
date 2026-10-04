@@ -191,17 +191,16 @@ def summarize(args):
                      **metrics(y[df["real"].to_numpy()], decide(df[df["real"]], t))})
     print(pd.DataFrame(rows).to_string(index=False, float_format=lambda v: f"{v:.3f}"))
 
-    # The 0-5 criteria-met score, summed from the 0/1 points on both sides.
+    # The survey rule: (a) two five-sided figures that overlap, (b) four-sided crossing.
     operating = pentagon.DEFAULT_MIN_THRESHOLD
-    pred_pts = pd.DataFrame(pentagon.criterion_points(df, operating))
-    true_pts = pd.DataFrame(pentagon.label_points(df))
-    pred_sum, true_sum = pred_pts.sum(axis=1), true_pts.sum(axis=1)
-    print(f"\nCriteria-met score (0-5) at {operating:.2f}: exact {100 * (pred_sum == true_sum).mean():.1f}%, "
-          f"within one point {100 * ((pred_sum - true_sum).abs() <= 1).mean():.1f}%, "
-          f"mean absolute error {(pred_sum - true_sum).abs().mean():.2f}, "
-          f"mean predicted {pred_sum.mean():.2f} vs true {true_sum.mean():.2f}")
-    print(pd.crosstab(true_sum.rename("true"), pred_sum.rename("model")).to_string())
-    print("Per-point agreement:", {h: f"{100 * (pred_pts[h] == true_pts[h]).mean():.1f}%" for h in pred_pts})
+    pred_a, pred_b = pentagon.rubric_criteria(pentagon.criterion_points(df, operating))
+    true_a, true_b = pentagon.rubric_criteria(pentagon.label_points(df))
+    print(f"\nSurvey criteria at {operating:.2f} (score = 1 only when both are met):")
+    rows = [{"criterion": name, "met_in_truth": int(t.sum()), **metrics(t.to_numpy(), p.to_numpy())}
+            for name, t, p in (("(a) two pentagons overlapping", true_a, pred_a),
+                               ("(b) crossing is four-sided", true_b, pred_b),
+                               ("score: (a) and (b)", true_a & true_b, pred_a & pred_b))]
+    print(pd.DataFrame(rows).to_string(index=False, float_format=lambda v: f"{v:.3f}"))
 
     rng = np.random.default_rng(0)
     acc, aucs = [], []
