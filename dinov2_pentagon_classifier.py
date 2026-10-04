@@ -145,6 +145,37 @@ def apply_score_calibration(results_df, calibration):
     return results_df
 
 
+def criterion_points(results_df, threshold=DEFAULT_MIN_THRESHOLD):
+    """0/1 point per scoring criterion from the model's probabilities.
+
+    A criterion earns its point when its head scores at least `threshold` and the
+    criteria it depends on were met, mirroring the labeling rules: nothing is
+    earned without a drawing, the overlap and side counts need two shapes, and
+    the four-sided crossing needs an overlap.
+    """
+    def clears(column):
+        return results_df[column].astype(float).ge(threshold)
+
+    drawing = clears("drawing_present_drawing")
+    two_shapes = drawing & clears("two_shapes_two_shapes")
+    overlapping = two_shapes & clears("overlapping_overlapping")
+    earned = {
+        "two_shapes": two_shapes,
+        "overlapping": overlapping,
+        "center_four": overlapping & clears("center_four_center_four"),
+        "5_sides_left": two_shapes & clears("5_sides_left_five_sides"),
+        "5_sides_right": two_shapes & clears("5_sides_right_five_sides"),
+    }
+    return {head: earned[head].astype(int) for head in POSITIVE_CATEGORY}
+
+
+def label_points(labels_df):
+    """The same 0/1 points from a rater's labels; a blank (not applicable) label earns 0."""
+    drawing = labels_df["drawing_present"].eq("drawing")
+    return {head: (drawing & labels_df[head].eq(positive)).astype(int)
+            for head, positive in POSITIVE_CATEGORY.items()}
+
+
 def add_score_columns(results_df, score_threshold=None, score_rule="min", score_calibration=None):
     """Add the 0-5 training score, the joint pass probability, and the 0-1 final score.
 
@@ -173,21 +204,26 @@ def add_score_columns(results_df, score_threshold=None, score_rule="min", score_
     `pass_probability` is always emitted so the review queue can be ranked by it
     regardless of which rule makes the decision.
 
-    `training_score_pred` is an argmax-based 0-5 breakdown for auditability and
-    can disagree with `final_score_pred`: the breakdown says which criteria the
-    model believes were met, the final score is the calibrated decision.
+    Under `min` the score is built the way a rater builds it: each of the five
+    criteria earns a 0/1 point (`<head>_point`), the points sum to
+    `training_score_pred` (0-5), and `final_score_pred` is 1 only when the sum
+    is 5. See `criterion_points` for what earns a point. Under `product` the
+    point columns are still emitted, but the final score comes from the joint
+    probability and can disagree with their sum.
 
     `score_calibration` ({head: factor}) corrects heads trained with an oversampled
     negative class before either rule is applied; see `apply_score_calibration`.
     """
     apply_score_calibration(results_df, score_calibration)
-    drawing_present = results_df["drawing_present_pred"].eq("drawing")
+    if score_rule not in ("min", "product"):
+        raise ValueError(f"Unknown score_rule: {score_rule!r} (expected 'product' or 'min')")
 
-    points = {
-        head: results_df[f"{head}_pred"].eq(positive).astype(int)
-        for head, positive in POSITIVE_CATEGORY.items()
-    }
-    results_df["training_score_pred"] = sum(points.values()).where(drawing_present, 0)
+    point_threshold = score_threshold if (score_rule == "min" and score_threshold is not None) \
+        else DEFAULT_MIN_THRESHOLD
+    points = criterion_points(results_df, point_threshold)
+    for head, earned in points.items():
+        results_df[f"{head}_point"] = earned
+    results_df["training_score_pred"] = sum(points.values())
 
     pass_probability = results_df["drawing_present_drawing"].astype(float)
     for head, positive in POSITIVE_CATEGORY.items():
@@ -197,14 +233,8 @@ def add_score_columns(results_df, score_threshold=None, score_rule="min", score_
     if score_rule == "product":
         threshold = DEFAULT_PRODUCT_THRESHOLD if score_threshold is None else score_threshold
         results_df["final_score_pred"] = (pass_probability >= threshold).astype(int)
-    elif score_rule == "min":
-        threshold = DEFAULT_MIN_THRESHOLD if score_threshold is None else score_threshold
-        passes = results_df["drawing_present_drawing"].astype(float).ge(threshold)
-        for head, positive in POSITIVE_CATEGORY.items():
-            passes &= results_df[f"{head}_{positive}"].ge(threshold)
-        results_df["final_score_pred"] = passes.astype(int)
     else:
-        raise ValueError(f"Unknown score_rule: {score_rule!r} (expected 'product' or 'min')")
+        results_df["final_score_pred"] = results_df["training_score_pred"].eq(len(points)).astype(int)
 
     return results_df
 

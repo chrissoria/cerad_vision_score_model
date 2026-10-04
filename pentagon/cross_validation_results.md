@@ -98,6 +98,20 @@ Why not six separate cutoffs: tuned by coordinate descent on balanced accuracy,
 they reach 85.5% in-sample and 80.5% out of fold, against 83.0% out of fold for a
 single tuned threshold. The `center_four` cutoff ranged from 0.35 to 0.60 across folds.
 
+### The 0-5 criteria-met score
+
+The final score is now derived from summed 0/1 point columns (one per criterion, with
+the labeling dependencies applied). On the same 401 held-out drawings at `0.70`:
+
+- 0-5 sum: exact agreement 65.6%, within one point 90.0%, mean absolute error 0.47;
+  mean 3.08 predicted against 3.22 true.
+- Per-point agreement: `two_shapes` 96.3%, `overlapping` 91.3%, `center_four` 84.8%,
+  `5_sides_left` 86.5%, `5_sides_right` 83.0%.
+- Collapsed to 0-1 (five points or not): 84.8%, identical to the `min` rule above.
+
+On the blind batch of 30: exact 53.3%, within one point 76.7%, mean absolute error 0.90;
+collapsed 0-1 accuracy 80.0%.
+
 ## Blind Test (30 fresh drawings)
 
 `pentagon/fresh_test_v2_labeled.csv`: 15 Rep Dom and 15 Cuba images drawn at random

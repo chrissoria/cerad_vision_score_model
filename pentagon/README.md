@@ -46,22 +46,30 @@ Operationally, a passing drawing should contain two recognizable five-sided figu
 
 ## Training Score And Final Score
 
-Training score range: `0-5`.
+The item is scored `0-1` in the study data (`cs_32`, "Dibujo de pentagonos (0-1)"). The
+model reaches that score the way a rater does: five criteria each earn a point, the
+points are summed, and only a full five scores `1`.
 
-Use five intermediate checks during labeling/training:
+| Output column | Values | Earned when |
+| --- | --- | --- |
+| `two_shapes_point` | 0/1 | a drawing is present and it has two shapes |
+| `overlapping_point` | 0/1 | the two shapes overlap |
+| `center_four_point` | 0/1 | they overlap and the crossing region is four-sided |
+| `5_sides_left_point` | 0/1 | there are two shapes and the left one has five sides |
+| `5_sides_right_point` | 0/1 | there are two shapes and the right one has five sides |
+| `training_score_pred` | 0-5 | the sum of the five point columns |
+| `final_score_pred` | 0/1 | `1` when `training_score_pred` is 5, otherwise `0` |
 
-- `+1`: two shapes are present (`two_shapes=two_shapes`)
-- `+1`: the two shapes overlap (`overlapping=overlapping`)
-- `+1`: the overlap/crossing region creates a four-sided figure (`center_four=center_four`)
-- `+1`: the left shape has five sides (`5_sides_left=five_sides`)
-- `+1`: the right shape has five sides (`5_sides_right=five_sides`)
+A criterion earns its point when the model's confidence in it is at least the threshold
+(`0.70` by default) and the criteria it depends on were met. That mirrors the labeling
+rules below: with no drawing nothing is earned; without two shapes the other four points
+are `0`; without an overlap `center_four_point` is `0`. The
+same points computed from a rater's labels (a blank label earns `0`) give the true 0-5 score.
 
-After prediction, collapse to a final binary score range of `0-1`:
-
-- training score `5` -> final score `1`
-- training score `0`, `1`, `2`, `3`, or `4` -> final score `0`
-
-The model heads are intermediate features for auditability and for deriving the `0-5` training score.
+Each row also carries the per-head probabilities and `pass_probability`, for ranking a
+review queue. In cross-validation the 0-5 sum matches the labels exactly on 65.6% of
+drawings and within one point on 90.0% (mean absolute error 0.47); the collapsed `0-1`
+score agrees on 84.8%.
 
 For `5_sides_left` and `5_sides_right`, use the center point of each shape: the shape with the smaller horizontal image coordinate is "left." If one shape is mostly above the other, still assign left/right by horizontal center.
 

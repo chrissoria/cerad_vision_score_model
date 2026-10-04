@@ -25,6 +25,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+import dinov2_pentagon_classifier as pentagon
+
 HEADS = {
     "drawing_present": ("drawing", "no_drawing"),
     "two_shapes": ("two_shapes", "not_two_shapes"),
@@ -188,6 +190,18 @@ def summarize(args):
         rows.append({"subset": f"participant photos, fixed {t:.2f}",
                      **metrics(y[df["real"].to_numpy()], decide(df[df["real"]], t))})
     print(pd.DataFrame(rows).to_string(index=False, float_format=lambda v: f"{v:.3f}"))
+
+    # The 0-5 criteria-met score, summed from the 0/1 points on both sides.
+    operating = pentagon.DEFAULT_MIN_THRESHOLD
+    pred_pts = pd.DataFrame(pentagon.criterion_points(df, operating))
+    true_pts = pd.DataFrame(pentagon.label_points(df))
+    pred_sum, true_sum = pred_pts.sum(axis=1), true_pts.sum(axis=1)
+    print(f"\nCriteria-met score (0-5) at {operating:.2f}: exact {100 * (pred_sum == true_sum).mean():.1f}%, "
+          f"within one point {100 * ((pred_sum - true_sum).abs() <= 1).mean():.1f}%, "
+          f"mean absolute error {(pred_sum - true_sum).abs().mean():.2f}, "
+          f"mean predicted {pred_sum.mean():.2f} vs true {true_sum.mean():.2f}")
+    print(pd.crosstab(true_sum.rename("true"), pred_sum.rename("model")).to_string())
+    print("Per-point agreement:", {h: f"{100 * (pred_pts[h] == true_pts[h]).mean():.1f}%" for h in pred_pts})
 
     rng = np.random.default_rng(0)
     acc, aucs = [], []
