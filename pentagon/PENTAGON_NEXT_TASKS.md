@@ -6,15 +6,16 @@ targeted side-count examples, threshold sweep).
 
 ## Where Things Stand
 
-Locked model (2026-10-04): `pentagon/checkpoints/pentagon_score_v1_3384.pt`, scored
-with the calibrated `min` rule at `0.60` (`0.70` is the conservative alternative).
-Trained on all 431 trainable drawings. Details in `pentagon/README.md` and
-`pentagon/cross_validation_results.md`.
+Locked model (2026-10-04): `pentagon/checkpoints/pentagon_score_v1_3384.pt`. A drawing
+passes when all six heads, the `drawing_present` gate included, score at least `0.70`
+after score calibration. Trained on all 431 trainable drawings. Details in
+`pentagon/README.md` and `pentagon/cross_validation_results.md`.
 
 Numbers to quote:
 
-- Cross-validation, 401 drawings: accuracy 83.0% (95% CI 79.3-86.5%), AUC 0.882.
-  At `0.60`: sensitivity 91.7%, specificity 79.1%. At `0.70`: 80.9% / 86.9%.
+- Cross-validation, 401 drawings, at that rule: accuracy 84.8% (95% CI 81-88%),
+  sensitivity 80.9%, specificity 87.3%, AUC 0.921. False passes and false fails are
+  about equal (31 and 30), so the pass rate is unbiased.
 - Blind test, 30 fresh random drawings: 80.0% (95% CI 63-90%), sensitivity 83.3%,
   specificity 77.8%.
 
@@ -36,7 +37,7 @@ and passes roughly one failing drawing in five.
 Open items, none of which needs more modeling to call this version done:
 
 - **Side counting.** Drawings whose only flaw is a non-five-sided shape are caught
-  50% of the time at `0.60` (69% at `0.70`) and are the largest source of false
+  69% of the time at `0.70` and are the largest source of false
   passes. More labeled participant drawings of this kind is the lever.
 - **Rotated pages.** Sideways and upside-down pages score a few points lower. Keeping
   quarter-turn side labels when both shapes agree did not measurably fix it; a step

@@ -100,8 +100,11 @@ def apply_rule(preds: pd.DataFrame, threshold: float | None, rule: str = "min") 
     if rule == "product":
         return (pass_probability(preds) >= (0.5 if threshold is None else threshold)).astype(int)
 
-    drawing = preds["drawing_present_pred"].eq("drawing")
-    passes = drawing.copy()
+    # The drawing gate clears the same threshold as the scoring heads.
+    if threshold is None:
+        passes = preds["drawing_present_pred"].eq("drawing")
+    else:
+        passes = preds["drawing_present_drawing"].astype(float).ge(threshold)
     for head, positive in POSITIVE_CATEGORY.items():
         if threshold is None:
             passes &= preds[f"{head}_pred"].eq(positive)
@@ -239,7 +242,8 @@ def main():
     summary = pd.DataFrame(summary_rows)
 
     # Threshold-free comparison of the two combiners.
-    min_score = clean[[f"{h}_{c}" for h, c in POSITIVE_CATEGORY.items()]].astype(float).min(axis=1)
+    min_score = clean[["drawing_present_drawing"] + [f"{h}_{c}" for h, c in POSITIVE_CATEGORY.items()]] \
+        .astype(float).min(axis=1)
     auc = {
         "product": roc_auc(clean["final_score_true"], clean["pass_probability"]),
         "min": roc_auc(clean["final_score_true"], min_score),

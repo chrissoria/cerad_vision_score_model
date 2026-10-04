@@ -33,7 +33,7 @@ HEADS = {
     "5_sides_left": ("five_sides", "not_five_sides"),
     "5_sides_right": ("five_sides", "not_five_sides"),
 }
-SCORING_COLUMNS = [f"{h}_{pos}" for h, (pos, _) in HEADS.items() if h != "drawing_present"]
+SCORING_COLUMNS = [f"{h}_{pos}" for h, (pos, _) in HEADS.items()]   # the drawing gate clears the threshold too
 LABEL_COLUMNS = list(HEADS)
 
 
@@ -118,8 +118,8 @@ def auc(y, s):
 
 
 def decide(df: pd.DataFrame, threshold: float) -> np.ndarray:
-    """The `min` rule: argmax says `drawing`, and every scoring head clears the threshold."""
-    return ((df["drawing_present_pred"] == "drawing") & (df["min_score"] >= threshold)).to_numpy().astype(int)
+    """The `min` rule: every head, the drawing gate included, clears the threshold."""
+    return (df["min_score"] >= threshold).to_numpy().astype(int)
 
 
 def metrics(y, pred) -> dict:
@@ -183,7 +183,7 @@ def summarize(args):
     rows = [{"subset": "all", **metrics(y, nested_pred)}]
     for name, mask in (("participant photos", df["real"].to_numpy()), ("staged", ~df["real"].to_numpy())):
         rows.append({"subset": name, **metrics(y[mask], nested_pred[mask])})
-    for t in (0.70,):
+    for t in (0.60, 0.70):
         rows.append({"subset": f"all, fixed {t:.2f}", **metrics(y, decide(df, t))})
         rows.append({"subset": f"participant photos, fixed {t:.2f}",
                      **metrics(y[df["real"].to_numpy()], decide(df[df["real"]], t))})

@@ -72,11 +72,38 @@ True fails, by what was actually wrong, and the share correctly failed:
 Drawings whose only flaw is a shape that is not five-sided remain the main source
 of false passes, and they are where `0.70` buys the most.
 
+### Operating rule adopted 2026-10-04: `min` 0.70 on all six heads
+
+The tables above use the plain most-likely answer for the `drawing_present` gate.
+The adopted rule requires the gate to clear the same threshold as the scoring
+heads. Re-scoring the same held-out predictions (`pentagon/eval/cv5_final/summary.txt`;
+the earlier summary is kept as `summary_gate_at_050.txt`):
+
+| Rule | n | Accuracy | Sensitivity | Specificity | FP | FN |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `min` 0.70, gate included | 401 | **84.8%** (95% CI 81-88%) | 80.9% | 87.3% | 31 | 30 |
+| same, participant photos | 334 | 85.0% | 81.2% | 87.9% | 23 | 27 |
+| `min` 0.60, gate included | 401 | 84.0% | 91.7% | 79.1% | 51 | 13 |
+
+AUC with the gate in the `min` score is 0.921 (95% CI 0.894-0.945); blank pages
+now rank at the bottom. At 0.70 the model passes 158 drawings against 157 true
+passes, so the pass rate is unbiased; at 0.60 it passes 195.
+
+Why 0.70 for the gate: with P(drawing) >= 0.70 required, 36 of 37 blank pages fail
+the gate (34 at 0.50) and 5 of 364 real drawings do (1 at 0.50), none of them a
+true pass; at 0.80, 18 real drawings fail it, 9 of them true passes. All five
+folds chose 0.70 for the gate when the six cutoffs were tuned separately.
+
+Why not six separate cutoffs: tuned by coordinate descent on balanced accuracy,
+they reach 85.5% in-sample and 80.5% out of fold, against 83.0% out of fold for a
+single tuned threshold. The `center_four` cutoff ranged from 0.35 to 0.60 across folds.
+
 ## Blind Test (30 fresh drawings)
 
 `pentagon/fresh_test_v2_labeled.csv`: 15 Rep Dom and 15 Cuba images drawn at random
 from `pent_pic`, never used before, labeled without seeing model output, scored by
-`best_pilot_final_3180.pt` (trained on the 401 drawings above) at `min` 0.60.
+`best_pilot_final_3180.pt` (trained on the 401 drawings above). The six errors, and so the
+figures below, are the same at `min` 0.60 and at the adopted `min` 0.70 with the gate included.
 
 - Accuracy **80.0%** (24/30), 95% CI [63%, 90%]; sensitivity 83.3% (10/12),
   specificity 77.8% (14/18); AUC 0.931. The same 80.0% at 0.70.

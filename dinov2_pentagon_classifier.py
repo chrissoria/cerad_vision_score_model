@@ -100,7 +100,7 @@ POSITIVE_CATEGORY = {
 
 
 DEFAULT_PRODUCT_THRESHOLD = 0.5
-DEFAULT_MIN_THRESHOLD = 0.60
+DEFAULT_MIN_THRESHOLD = 0.70
 
 # Heads whose negative class was oversampled in training, with the factor. Oversampling
 # shifts a head's scores toward the negative answer; scoring undoes that known shift so one
@@ -151,8 +151,9 @@ def add_score_columns(results_df, score_threshold=None, score_rule="min", score_
     Two combiner rules collapse the per-head probabilities into one pass/fail
     decision:
 
-    `min` (default): require every head to clear the threshold independently,
-        i.e. `min(component probabilities) >= threshold`. This mirrors the CERAD
+    `min` (default): require every head, the `drawing_present` gate included, to
+        clear the threshold independently, i.e.
+        `min(component probabilities) >= threshold`. This mirrors the CERAD
         rubric, which is conjunctive and per-criterion, so a rejected drawing
         names the criterion that failed and the threshold keeps the same meaning
         across checkpoints and shapes. With a 2-way softmax per head, threshold
@@ -198,7 +199,7 @@ def add_score_columns(results_df, score_threshold=None, score_rule="min", score_
         results_df["final_score_pred"] = (pass_probability >= threshold).astype(int)
     elif score_rule == "min":
         threshold = DEFAULT_MIN_THRESHOLD if score_threshold is None else score_threshold
-        passes = drawing_present.copy()
+        passes = results_df["drawing_present_drawing"].astype(float).ge(threshold)
         for head, positive in POSITIVE_CATEGORY.items():
             passes &= results_df[f"{head}_{positive}"].ge(threshold)
         results_df["final_score_pred"] = passes.astype(int)
