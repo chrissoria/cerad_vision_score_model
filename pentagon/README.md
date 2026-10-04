@@ -6,30 +6,53 @@ Starter multi-label classifier for an overlapping pentagons copy task. This scaf
 
 This is a work-in-progress scoring model, not a production checkpoint. The current assumption is a copy task involving two overlapping pentagons. Before training a production model, confirm the exact source instrument, form, scoring rubric, and redistribution limits.
 
-As of October 4, 2026, the modeling pool has `494` labeled rows under the dependency-masked scoring rules below: `446` training-pool rows and a fixed `48`-row expanded holdout. `15` training rows point at source images that are no longer on Drive (`no_drawing_pentagon1-8.jpeg`, `right_side_5_left_no{2,4,6,7,8,9,10}.jpeg`) and are skipped when the training set is built, leaving `431` trainable drawings. The clean headline holdout excludes `1751029530638.jpg`, a single unresolved downstream-scoring row, leaving `47` evaluable holdout rows.
+As of October 4, 2026, the modeling pool has `554` labeled rows under the dependency-masked scoring rules below: `506` training-pool rows and a fixed `48`-row expanded holdout. `15` training rows point at source images that are no longer on Drive (`no_drawing_pentagon1-8.jpeg`, `right_side_5_left_no{2,4,6,7,8,9,10}.jpeg`) and are skipped when the training set is built, leaving `491` trainable drawings. The clean headline holdout excludes `1751029530638.jpg`, a single unresolved downstream-scoring row, leaving `47` evaluable holdout rows.
 
-The active checkpoint is `pentagon/checkpoints/pentagon_score_v1_3384.pt`, trained on October 4, 2026 on all 431 trainable drawings. A drawing passes when all six heads, the `drawing_present` gate included, score at least `0.70` (the `min` rule), after a correction to the `center_four` score that is saved in the checkpoint (`score_calibration`). The numbers to quote for it are the cross-validation and blind-test results in `pentagon/cross_validation_results.md`: cross-validated accuracy **84.8%** at that rule (95% CI 81-88%; sensitivity 80.9%, specificity 87.3%; AUC 0.921) over 401 drawings, and **80.0%** (24 of 30, 95% CI 63-90%) on a fresh random sample labeled without seeing model output. It is a first-pass scorer. At `0.70` its false passes and false fails are about equal in number (31 and 30 of 401), so the pass rate it reports is close to the true one; individual drawings whose only flaw is a shape that is not five-sided are still passed about a third of the time.
+The active checkpoint is `pentagon/checkpoints/pentagon_score_v2_3804.pt`, trained on October 4, 2026 on all 491 trainable drawings. A drawing passes when all six heads, the `drawing_present` gate included, score at least `0.70` (the `min` rule), after a correction to the `center_four` score that is saved in the checkpoint (`score_calibration`). It is a first-pass scorer, about as reliable as the interviewers' field scores and a few points short of a careful second look.
 
-The recipe keeps the EXIF-uprighted images and six orientation variants introduced in August and adds three things: the rare classes are oversampled (`no_drawing` rows repeated 3x, `not_center_four` rows 2x); side-count labels are kept on the quarter-turn variants when both shapes carry the same label; and the pool grew by 29 blank-page rows, 15 staged images, and 80 randomly drawn participant photos labeled in October. Earlier checkpoints (`best_pilot_final_3180`, `best_pilot_oversample_2796`, `best_pilot_augmented_1932`, `best_pilot_359_threshold070`) remain available for reproducing earlier results; `best_pilot_final_3180` is the exact model behind the blind-test figure. See `pentagon/pilot_test_oversample_results.md`.
+The figure to quote is the independent test below: on **918** participant drawings that no model version has trained on or been tuned against, the active checkpoint agrees with a separate human rescoring of the photos on **82.4%** (95% CI 80-85%; sensitivity 80.0%, specificity 84.4%; AUC 0.904). The interviewers' own field scores agree with that rescoring on 83.6% of the same drawings. Against our own labels, grouped cross-validation of the same recipe gave **84.8%** (95% CI 81-88%) over 401 drawings, and a blind sample of 30 gave 80.0%; see `pentagon/cross_validation_results.md`.
+
+The recipe keeps the EXIF-uprighted images and six orientation variants introduced in August and adds three things: the rare classes are oversampled (`no_drawing` rows repeated 3x, `not_center_four` rows 2x); side-count labels are kept on the quarter-turn variants when both shapes carry the same label; and the pool grew by 29 blank-page rows, 15 staged images, 80 randomly drawn participant photos labeled in October, and 60 participant photos chosen because the previous checkpoint disagreed with the rescoring sheet (30 the sheet scored 1, 30 it scored 2). Earlier checkpoints (`pentagon_score_v1_3384`, `best_pilot_final_3180`, `best_pilot_oversample_2796`, `best_pilot_augmented_1932`, `best_pilot_359_threshold070`) remain available for reproducing earlier results; `best_pilot_final_3180` is the exact model behind the blind-test figure. See `pentagon/pilot_test_oversample_results.md`.
 
 The oversampling targeted the two heads that behaved as constant predictors in `best_pilot_augmented_1932`: `drawing_present` (0 of 3 holdout blank pages caught) and `center_four` (0 of 5 non-four-sided crossings caught). Both failed toward a pass.
 
 The earlier change that mattered was an image-loading bug rather than anything about the model. `284` of `370` corpus images carry EXIF `Orientation=6` ("rotate 90 degrees CW to display"), and PIL does not apply EXIF. Every model before August 6 therefore trained on pages rotated 90 degrees while labellers, using ordinary image viewers, saw them upright. The four orientation-invariant heads were unharmed; the two orientation-dependent side-count heads were the two worst heads in every earlier pilot. See `pentagon/pilot_test_orientation_results.md`.
 
-| Metric on the clean 47-row holdout | `best_pilot_359_threshold070` | `best_pilot_augmented_1932` | `best_pilot_oversample_2796` | `pentagon_score_v1_3384` |
+| Metric on the clean 47-row holdout | `best_pilot_359_threshold070` | `best_pilot_augmented_1932` | `best_pilot_oversample_2796` | `pentagon_score_v1_3384` | `pentagon_score_v2_3804` (active) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| AUC, min combiner (threshold-free) | 0.775 | 0.899 | 0.914 | **0.967** | 0.936 |
+| Accuracy at `min` 0.70 | 76.6% | 78.7% | 85.1% | **93.6%** | 85.1% |
+| Accuracy at `min` 0.60 | - | 74.5% | - | 80.9% | 78.7% |
+| Sensitivity / specificity at `min` 0.70 | 71.4% / 80.8% | 76.2% / 80.8% | 76.2% / 92.3% | 90.5% / 96.2% | 90.5% / 80.8% |
+| `5_sides_left` | 75.0% | 85.0% | 85.0% | 87.5% | 87.5% |
+| `5_sides_right` | 75.0% | 82.5% | 90.0% | 90.0% | 87.5% |
+| `drawing_present` negative recall | 0/3 | 0/3 | 2/3 | 2/3 | 2/3 |
+| `center_four` negative recall | 0/5 | 0/5 | 3/5 | 5/5 | 3/5 |
+
+The last two columns are scored with `score_calibration` and with the gate at `0.70` (their AUC includes the gate); the others use the plain most-likely answer for the gate and no calibration. The holdout is a regression check only. The active checkpoint is four rows worse on it than `pentagon_score_v1_3384` at `0.70` (40 against 44 of 47) and one row better at `0.75` (44 against 43); on the 918-drawing test below the two are indistinguishable, which is the comparison to trust.
+
+### Independent test (October 4, 2026)
+
+The study data holds a separate 0/1/2 rescoring of the pentagon photos (`ty_pent_scoring_in_{DR,CU}.xlsx`, column `cs_40_ty`; who entered it is not recorded in the files), where `2` is a pass. 1,840 of those drawings had never been labeled here. They were split at random, balanced by country and score, into a **locked test half (918)** and a mining half (922) before any model saw them. The 60 drawings added for the active checkpoint all came from the mining half. Our labels agree with the sheet on 94% of the 295 drawings that have both.
+
+| Locked test half, pass = sheet score 2 | Drawings | `pentagon_score_v1_3384` | `pentagon_score_v2_3804` (active) | Interviewers' field score |
 | --- | ---: | ---: | ---: | ---: |
-| AUC, min combiner (threshold-free) | 0.775 | 0.899 | 0.914 | **0.967** |
-| Accuracy at `min` 0.70 | 76.6% | 78.7% | 85.1% | **93.6%** |
-| Accuracy at `min` 0.60 | - | 74.5% | - | 80.9% |
-| Sensitivity / specificity at `min` 0.70 | 71.4% / 80.8% | 76.2% / 80.8% | 76.2% / 92.3% | 90.5% / 96.2% |
-| `5_sides_left` | 75.0% | 85.0% | 85.0% | 87.5% |
-| `5_sides_right` | 75.0% | 82.5% | 90.0% | 90.0% |
-| `drawing_present` negative recall | 0/3 | 0/3 | 2/3 | 2/3 |
-| `center_four` negative recall | 0/5 | 0/5 | 3/5 | 5/5 |
+| Agreement with the sheet | 918 | 81.7% | **82.4%** (95% CI 80-85%) | 83.6% (n=877) |
+| Rep Dom | 430 | 87.2% | 87.4% | 84.5% |
+| Cuba | 488 | 76.8% | 77.9% | 82.8% |
+| Sensitivity / specificity | 918 | 85.2% / 78.7% | 80.0% / 84.4% | 88.9% / 79.0% |
+| False passes / false fails | 918 | 105 / 63 | 77 / 85 | 99 / 45 |
+| Pass rate (sheet: 46.3%) | 918 | 50.9% | 45.4% | 52.3% |
+| AUC of `pass_probability` | 918 | 0.896 | 0.904 | - |
+| Passed, of sheet score 0 / 1 / 2 | 277 / 216 / 425 | 16 / 89 / 362 | 18 / 59 / 340 | - |
 
-The last column is scored with `score_calibration` and with the gate at `0.70` (its AUC includes the gate); the others use the plain most-likely answer for the gate and no calibration. The holdout was used here only to check that the final retrain had not regressed.
+The retrain did not make the model more accurate: +0.7 points, 95% CI -1.9 to +3.2 (it fixed 70 drawings and broke 64). What changed is the kind of error. The active checkpoint passes fewer drawings the sheet scored 1 (59 against 89 of 216) and fails more it scored 2 (85 against 63 of 425), so its pass rate now matches the sheet's where the earlier one ran about five points high. Some of those extra fails are the sheet being lenient: of 30 sheet-2 drawings the earlier checkpoint failed and we then labeled blind, 6 fail on a side count under the rules here.
 
-Grouped 5-fold cross-validation (`pentagon/cross_validation_results.md`) is the estimate to quote, not the holdout. For the final recipe over 401 drawings at the operating rule (`min` 0.70, gate included): accuracy **84.8%** (95% CI 81-88%), sensitivity 80.9%, specificity 87.3%, AUC 0.921; on the 334 participant photos, 85.0%. At `0.60` it is 84.0% with sensitivity 91.7% and specificity 79.1%. With the threshold instead tuned on the other folds for balanced accuracy the estimate is 83.0% (95% CI 79.3-86.5%). Every head beats its majority baseline. `drawing_present` (99.0%; 36 of 37 blank pages fail the 0.70 gate) and `two_shapes` (96.7%) are solid; `center_four` is 83.7% against an 80.6% baseline; drawings whose only flaw is a shape that is not five-sided are caught 69% of the time and are the largest source of false passes. Pages photographed sideways or upside down score a few points lower than upright ones.
+Remaining weaknesses, in order: drawings scored 1 (one criterion met) are still passed 27% of the time, mostly on a side count; Cuba pages score about ten points lower than Rep Dom pages; and the model sees only the central square of each photo at 224 pixels, so a small drawing, or one near the edge of the frame, is hard or impossible for it to read. Cropping to the drawing, larger input pictures, and contrast standardisation are untested ideas for that last point (`pentagon/PENTAGON_NEXT_TASKS.md`).
+
+The split, both checkpoints' predictions and the scripts are in `pentagon/eval/sheet_scored/` (git-ignored; the scores are study data).
+
+Grouped 5-fold cross-validation (`pentagon/cross_validation_results.md`) is the estimate against our own labels. It was run on the 401 drawings available before the last two batches and has not been repeated for the 491-drawing pool; the recipe is unchanged. For that recipe over 401 drawings at the operating rule (`min` 0.70, gate included): accuracy **84.8%** (95% CI 81-88%), sensitivity 80.9%, specificity 87.3%, AUC 0.921; on the 334 participant photos, 85.0%. At `0.60` it is 84.0% with sensitivity 91.7% and specificity 79.1%. With the threshold instead tuned on the other folds for balanced accuracy the estimate is 83.0% (95% CI 79.3-86.5%). Every head beats its majority baseline. `drawing_present` (99.0%; 36 of 37 blank pages fail the 0.70 gate) and `two_shapes` (96.7%) are solid; `center_four` is 83.7% against an 80.6% baseline; drawings whose only flaw is a shape that is not five-sided are caught 69% of the time and are the largest source of false passes. Pages photographed sideways or upside down score a few points lower than upright ones.
 
 Treat the holdout figures in the table above as selection-tuned, not as a validation estimate. This 47-row holdout has judged more than a dozen model variants; at `n=47` one row is 2.1 points. The rare-class holdout results rest on 3 `no_drawing` and 5 `not_center_four` rows.
 
@@ -129,31 +152,33 @@ Blank labels in downstream heads mean "not applicable" and are ignored by the tr
 
 For `5_sides_left` and `5_sides_right`, score the side count literally. A coherent closed shape with five distinct sides should be labeled `five_sides` even if it is irregular, rotated, distorted, or does not visually resemble the reference stimulus. Do not use "looks like the reference image" as a hidden side-count criterion. Label `not_five_sides` only when the shape is open, not coherent enough to count as a shape, or does not credibly have five distinct sides.
 
+Count deliberate corners. A wobble or squiggle from a shaky hand is not an extra side, and a short clipped corner that is clearly drawn is a side. When a mark is ambiguous, give the participant the benefit of the doubt.
+
 ## Commands
 
-`pentagon/train_data.csv` (446 rows) and `pentagon/test_data.csv` (48 rows) follow the workbook and the fixed `holdout_expanded_v1.csv` split, so `test_data.csv` is the fixed holdout and the two files never share a filename.
+`pentagon/train_data.csv` (506 rows) and `pentagon/test_data.csv` (48 rows) follow the workbook and the fixed `holdout_expanded_v1.csv` split, so `test_data.csv` is the fixed holdout and the two files never share a filename.
 
 Build the orientation-augmented, oversampled training set, then train. The build step writes six upright variants of each drawing to `pentagon/augmented_images/` (git-ignored) with left/right labels transformed per variant, and repeats the rare-class rows:
 
 ```bash
 python build_pentagon_augmented_csv.py --labels_csv ./pentagon/train_data.csv \
     --image_out_dir ./pentagon/augmented_images \
-    --output_csv ./pentagon/train_augmented_deploy.csv \
+    --output_csv ./pentagon/train_augmented_v2.csv \
     --oversample drawing_present=no_drawing:3 center_four=not_center_four:2 \
     --quarter_turn_sides keep_if_equal --skip_missing
 python dinov2_pentagon_classifier.py --mode train --image_dir . \
-    --labels_csv ./pentagon/train_augmented_deploy.csv \
-    --save_dir ./pentagon/checkpoints/deploy \
+    --labels_csv ./pentagon/train_augmented_v2.csv \
+    --save_dir ./pentagon/checkpoints/v2_candidate \
     --batch_size 8 --lp_epochs 5 --ft_epochs 3 --seed 42
 ```
 
-The active checkpoint is that run's `final_model.pt`, copied to `pentagon/checkpoints/pentagon_score_v1_3384.pt` with two fields added: `training_notes`, and `score_calibration = {"center_four": 2.0}`, which records the oversampling factor that scoring has to undo.
+The active checkpoint is that run's `final_model.pt`, copied to `pentagon/checkpoints/pentagon_score_v2_3804.pt` with two fields added: `training_notes`, and `score_calibration = {"center_four": 2.0}`, which records the oversampling factor that scoring has to undo.
 
 Inference at the current operating point:
 
 ```bash
 python dinov2_pentagon_classifier.py --mode inference --image_dir ./test \
-    --model_path ./pentagon/checkpoints/pentagon_score_v1_3384.pt \
+    --model_path ./pentagon/checkpoints/pentagon_score_v2_3804.pt \
     --output_csv pentagon_predictions.csv
 ```
 
@@ -169,7 +194,7 @@ Evaluate a checkpoint against a labeled holdout:
 
 ```bash
 python evaluate_pentagon_holdout.py \
-    --model_path ./pentagon/checkpoints/pentagon_score_v1_3384.pt \
+    --model_path ./pentagon/checkpoints/pentagon_score_v2_3804.pt \
     --labels_csv ./pentagon/test_data.csv \
     --out_dir ./pentagon/eval/deploy
 ```
@@ -199,19 +224,20 @@ The current dependency-masked pilot keeps downstream blanks as missing labels. T
 | Oversampled | 399 | 2580 | 47 clean / 48 total | 5 LP + 3 LoRA | `min` 0.70 | 83.0% | 81.9% | 71.4% | 92.3% | 336 drawings x 6 variants, `no_drawing` 3x and `not_center_four` 2x. `center_four` caught 3/5 negatives, `drawing_present` 1/3. AUC 0.918. |
 | Oversampled + new staged images | 414 | 2796 | 47 clean / 48 total | 5 LP + 3 LoRA | `min` 0.70 | 85.1% | 84.2% | 76.2% | 92.3% | 351 drawings x 6 variants, same oversampling. `center_four` 3/5 negatives, `drawing_present` 2/3. AUC 0.914. |
 | + first fresh batch, quarter-turn side labels | 464 | 3180 | 47 clean / 48 total | 5 LP + 3 LoRA | `min` 0.60, calibrated | 80.9% | 81.8% | 90.5% | 73.1% | 401 drawings. `best_pilot_final_3180`; scored 80.0% on the blind batch of 30. Holdout AUC 0.912; 85.1% at 0.70. |
-| **+ blind batch (active)** | 494 | 3384 | 47 clean / 48 total | 5 LP + 3 LoRA | `min` 0.70 on all six heads, calibrated | **93.6%** | **93.3%** | 90.5% | 96.2% | 431 drawings. `pentagon_score_v1_3384`. Holdout AUC 0.967. Quote cross-validation (84.8%), not this row. |
+| + blind batch | 494 | 3384 | 47 clean / 48 total | 5 LP + 3 LoRA | `min` 0.70 on all six heads, calibrated | **93.6%** | **93.3%** | 90.5% | 96.2% | 431 drawings. `pentagon_score_v1_3384`. Holdout AUC 0.967. Quote cross-validation (84.8%), not this row. |
+| **+ 60 sheet-disagreement drawings (active)** | 554 | 3804 | 47 clean / 48 total | 5 LP + 3 LoRA | `min` 0.70 on all six heads, calibrated | 85.1% | 85.6% | 90.5% | 80.8% | 491 drawings. `pentagon_score_v2_3804`. Holdout AUC 0.936. Quote the 918-drawing independent test (82.4%), not this row. |
 
 Interpretation:
 
 - The pipeline is trainable and the current labels/images are usable, but this is still a data-limited research model; do not use these metrics for reporting as validation performance.
 - The expanded holdout should remain fixed for future pentagon pilots. Add new examples only to the training pool unless deliberately creating a new frozen holdout version.
-- The active model is `pentagon/checkpoints/pentagon_score_v1_3384.pt`, scored with the calibrated `min` rule at `0.70` on all six heads: TP=19, FP=1, TN=25, FN=2 on the clean 47-row expanded holdout. The 359-row checkpoint, re-evaluated against corrected August 5 labels, gave TP=15, FP=5, TN=21, FN=6 at `0.70`.
+- The active model is `pentagon/checkpoints/pentagon_score_v2_3804.pt`, scored with the calibrated `min` rule at `0.70` on all six heads: TP=19, FP=5, TN=21, FN=2 on the clean 47-row expanded holdout (`pentagon_score_v1_3384`: TP=19, FP=1, TN=25, FN=2). The 359-row checkpoint, re-evaluated against corrected August 5 labels, gave TP=15, FP=5, TN=21, FN=6 at `0.70`.
 - The final 370-row targeted retrain is documented in `pentagon/pilot_test_final_370_results.md`, but it should not replace the 359-row checkpoint. Its best clean expanded-holdout accuracy was 63.8%, and its side-count heads regressed.
 - The August 5 re-verification retrained that 322-row pool from scratch and reproduced the regression exactly, so it is a deterministic property of the data, not a seed artifact. The damage is concentrated in `5_sides_right`, which falls from 75.0% to 55.0%, dragging sensitivity at threshold `0.70` from 71.4% down to 19.0%. The 11 examples added in that batch (`center_not_four*`, `no_overlap*`, `both_not5*`) were all negatives; the next data round needs matching positives for the side-count heads rather than more failure cases.
-- Side counting has been the bottleneck throughout. Through the 359-row checkpoint both side-count heads sat at 75.0% on the holdout; in cross-validation of the final recipe they are 87.4% and 81.8%, and drawings whose only flaw is a non-five-sided shape are still the largest source of false passes. See `pentagon/cross_validation_results.md` for per-head figures; holdout component accuracies for the active checkpoint are `drawing_present` 95.7%, `two_shapes` 93.2%, `overlapping` 95.0%, `center_four` 94.4%, `5_sides_left` 87.5%, and `5_sides_right` 90.0%.
+- Side counting has been the bottleneck throughout. Through the 359-row checkpoint both side-count heads sat at 75.0% on the holdout; in cross-validation of the final recipe they are 87.4% and 81.8%, and drawings whose only flaw is a non-five-sided shape are still the largest source of false passes. See `pentagon/cross_validation_results.md` for per-head figures; holdout component accuracies for the active checkpoint are `drawing_present` 97.9%, `two_shapes` 93.2%, `overlapping` 95.0%, `center_four` 88.9%, `5_sides_left` 87.5%, and `5_sides_right` 87.5%.
 - The operating rule is the calibrated `min` rule at `0.70` on all six heads. Cross-validation cannot separate 0.60 from 0.70 on accuracy; `0.70` was chosen because it balances the two error types and so keeps the pass rate unbiased, and because false passes are the costlier error for a cognitive screen.
 - The pentagon wrapper applies no random horizontal flips at training time because an un-swapped flip corrupts left/right labels; flips enter only through the pre-built orientation variants, whose side-count labels are swapped to match.
-- Current training-pool label counts, for the `431` drawings with an image on disk: `262` final-score fails and `169` final-score passes. Non-blank counts are `431` for `drawing_present`, `394` for `two_shapes`, `354` for `overlapping`, `308` for `center_four`, and `354` / `353` for the side-count heads; `37` rows are `no_drawing` and `59` are `not_center_four`.
+- Current training-pool label counts, for the `491` drawings with an image on disk: `296` final-score fails and `195` final-score passes. Non-blank counts are `491` for `drawing_present`, `454` for `two_shapes`, `414` for `overlapping`, `364` for `center_four`, and `413` / `413` for the side-count heads; `37` rows are `no_drawing` and `69` are `not_center_four`.
 - Current expanded-holdout label counts: `27` final-score fails and `21` final-score passes. The clean headline holdout has `47` rows after excluding the unresolved downstream row.
 
 Detailed results:

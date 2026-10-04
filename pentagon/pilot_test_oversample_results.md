@@ -136,5 +136,5 @@ Cross-validation showed that the holdout's `center_four` reading above was withi
 noise, and a first fresh batch of 50 participant drawings showed the head scoring
 good crossings too low after its negatives were oversampled. Scoring now undoes
 that shift (`score_calibration`) and the default threshold moved to `0.60`. The
-locked model is `pentagon_score_v1_3384.pt`; see `pentagon/cross_validation_results.md`
+locked model was `pentagon_score_v1_3384.pt` and is now `pentagon_score_v2_3804.pt`; see `pentagon/cross_validation_results.md`
 for the cross-validation and blind-test results that supersede the holdout figures here.

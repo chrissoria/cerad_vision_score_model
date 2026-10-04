@@ -47,3 +47,7 @@ pentagon/eval/
 pentagon/train_augmented_*.csv
 pentagon/fresh_test_*.xlsx
 .Rhistory
+pentagon/sheet_ones_v1_images/
+pentagon/sheet_ones_*.xlsx
+pentagon/sheet_twos_v1_images/
+pentagon/sheet_twos_*.xlsx

@@ -1,17 +1,26 @@
 # PentagonScore Next Tasks
 
-Updated: 2026-10-04 (locked model, status). Task list written 2026-08-06; it
+Updated: 2026-10-04 (v2 locked after the independent test). Task list written 2026-08-06; it
 supersedes the 2026-08-05 list, whose items are all complete (expanded holdout,
 targeted side-count examples, threshold sweep).
 
 ## Where Things Stand
 
-Locked model (2026-10-04): `pentagon/checkpoints/pentagon_score_v1_3384.pt`. A drawing
+Locked model (2026-10-04): `pentagon/checkpoints/pentagon_score_v2_3804.pt`. A drawing
 passes when all six heads, the `drawing_present` gate included, score at least `0.70`
-after score calibration. Trained on all 431 trainable drawings. Details in
+after score calibration. Trained on all 491 trainable drawings: the 431 behind
+`pentagon_score_v1_3384` plus 60 from the mining half of the rescoring sheet. Details in
 `pentagon/README.md` and `pentagon/cross_validation_results.md`.
 
 Numbers to quote:
+
+- Independent test, 918 unseen participant drawings, against the separate 0/1/2
+  rescoring sheet: 82.4% (95% CI 80-85%), sensitivity 80.0%, specificity 84.4%,
+  AUC 0.904; Rep Dom 87.4%, Cuba 77.9%. Interviewers' field scores agree with the same
+  sheet on 83.6%. `pentagon_score_v1_3384` scored 81.7% on it; the retrain shifted
+  errors from false passes to false fails without a measurable gain in accuracy.
+  This test half is locked: do not train on it, tune on it, or mine it for examples.
+- The two figures below are for the same recipe on the earlier 401-drawing pool.
 
 - Cross-validation, 401 drawings, at that rule: accuracy 84.8% (95% CI 81-88%),
   sensitivity 80.9%, specificity 87.3%, AUC 0.921. False passes and false fails are
@@ -50,8 +59,21 @@ Open items, none of which needs more modeling to call this version done:
   drawings would say how 80-83% compares with human agreement.
 - **Task 7**, retraining circle and cube with EXIF-upright loading, and **Task 8**,
   committing: not started.
-- The Qwen zero-shot comparison (`qwen_zero_shot_pentagon.py`) is a side experiment
-  and does not gate the model.
+- **Ideas parked on 2026-10-04**, all aimed at small or off-centre drawings and side
+  counting. The model sees the central square of each photo at 224 pixels, so a drawing
+  is often under 100 pixels wide and one near the edge of the frame is cut out entirely.
+  In order of expected payoff: (1) stop cutting to the central square and/or feed larger
+  pictures (448 px); (2) crop to the drawing with a detector, which needs a guard against
+  boxing the printed reference figure; (3) contrast standardisation for faint pencil.
+  Compare these by cross-validation on the training pool, not on the locked test half.
+- 862 scored drawings remain in the mining half (`pentagon/eval/sheet_scored/split.csv`)
+  for further hard-example batches; 35 sheet-2 drawings v1 failed and 62 sheet-1 drawings
+  it passed are still unlabeled there.
+- The Qwen zero-shot comparison (`qwen_zero_shot_pentagon.py`) is shelved (2026-10-04).
+  Run on all 479 labeled images, Qwen3-VL-2B answered "yes" to nearly everything:
+  0/40 blank pages, 0/44 not-two-shapes and 0/50 non-overlapping drawings caught,
+  crossing AUC 0.54. The downloaded weights were removed; the script and its answers
+  (`pentagon/eval/qwen_zero_shot/`) are kept in case fine-tuning is tried later.
 
 The tasks below are the 2026-08-06 list with status notes; Tasks 1, 3 and 5 are done.
 

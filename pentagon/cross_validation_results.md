@@ -197,3 +197,39 @@ drawings whose only flaw is a shape that is not five-sided account for 26 of the
 40 false passes at 0.60 (15 of 22 at 0.70), and bad-crossing-only drawings for 7
 (3). False fails come from the same heads being unsure on good drawings: at 0.70,
 26 of 38 are a side-count head scoring lowest and 10 are `center_four`.
+
+## Independent Test Against The Rescoring Sheet (2026-10-04)
+
+Not a cross-validation, but it is now the figure to quote, so it is recorded here.
+The study data holds a separate 0/1/2 rescoring of the pentagon photos
+(`ty_pent_scoring_in_{DR,CU}.xlsx`, `cs_40_ty`; 2 = pass). 1,840 of those drawings had
+never been labeled here. They were split at random (seed 20261004, balanced by country
+and score) into a locked test half of 918 and a mining half of 922 before any model was
+run on them. Images were EXIF-uprighted and downscaled to 1024 px as the training
+images are.
+
+| Locked test half (918) | `pentagon_score_v1_3384` | `pentagon_score_v2_3804` |
+| --- | ---: | ---: |
+| Agreement with the sheet | 81.7% (95% CI 79-84%) | 82.4% (95% CI 80-85%) |
+| Sensitivity / specificity | 85.2% / 78.7% | 80.0% / 84.4% |
+| False passes / false fails | 105 / 63 | 77 / 85 |
+| AUC of `pass_probability` | 0.896 | 0.904 |
+| Rep Dom (430) | 87.2% | 87.4% |
+| Cuba (488) | 76.8% | 77.9% |
+| Passed, of sheet score 0 / 1 / 2 (277 / 216 / 425) | 16 / 89 / 362 | 18 / 59 / 340 |
+
+Paired difference v2 minus v1: +0.7 points (bootstrap 95% CI -1.9 to +3.2); v2 corrected
+70 drawings and broke 64 (sign test p = 0.67). Interviewers' field scores (`cs_32_old`)
+agree with the sheet on 83.6% of the 877 test drawings that have one (Rep Dom 84.5%,
+Cuba 82.8%). Across all sources, on drawings that have both: our labels against the
+sheet 94.2% (n=295), our labels against interviewers 80.9% (n=361).
+
+v2 is v1's recipe retrained with 60 mining-half drawings labeled blind: 30 the sheet
+scored 1 (20 of which v1 passed) and 30 the sheet scored 2 that v1 failed. By our labels,
+18 of those 20 passes were wrong (10 on a side count alone, 5 on the crossing alone), and
+23 of the 30 fails were good drawings (12 with the crossing check under the cutoff, 9 with
+a side count); 6 of the 30 fail on a side count under our rules (one of them a faint
+drawing relabeled after a second look) and 1 could not be judged.
+
+Files: `pentagon/eval/sheet_scored/` (split, predictions for both checkpoints, scripts;
+git-ignored), `pentagon/sheet_ones_v1_labeled.csv`, `pentagon/sheet_twos_v1_labeled.csv`.
