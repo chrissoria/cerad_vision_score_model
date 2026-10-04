@@ -48,6 +48,19 @@ The study data holds a separate 0/1/2 rescoring of the pentagon photos (`ty_pent
 
 The retrain did not make the model more accurate: +0.7 points, 95% CI -1.9 to +3.2 (it fixed 70 drawings and broke 64). What changed is the kind of error. The active checkpoint passes fewer drawings the sheet scored 1 (59 against 89 of 216) and fails more it scored 2 (85 against 63 of 425), so its pass rate now matches the sheet's where the earlier one ran about five points high. Some of those extra fails are the sheet being lenient: of 30 sheet-2 drawings the earlier checkpoint failed and we then labeled blind, 6 fail on a side count under the rules here.
 
+Earlier checkpoints scored on the same locked half show whether the work since August added up. None of them was chosen or tuned on these drawings.
+
+| Checkpoint | What changed | Agreement with the sheet | AUC, `min` combiner | Pass rate (sheet: 46.3%) |
+| --- | --- | ---: | ---: | ---: |
+| `best_pilot_augmented_1932` (Aug 6) | upright images, six orientation variants | 78.5% | 0.871 | 41.8% |
+| `best_pilot_oversample_2796` (Oct 3) | rare classes oversampled, more blank pages | 78.5% | 0.881 | 41.2% |
+| `pentagon_score_v1_3384` (Oct 4) | score calibration, 80 random participant photos | 81.7% | 0.893 | 50.9% |
+| `pentagon_score_v2_3804` (Oct 4, active) | 60 hard examples from the mining half | **82.4%** | **0.901** | 45.4% |
+
+From the August 6 checkpoint to the active one, agreement rose 3.8 points (paired bootstrap 95% CI +1.1 to +6.8) and AUC rose 0.030 (95% CI +0.012 to +0.048), so the aggregate gain is outside noise even though the last step alone is not. Most of the accuracy gain arrived in one step, from the October 3 checkpoint to `pentagon_score_v1_3384` (+3.2 points, 95% CI +0.8 to +5.6). Oversampling and the 60 hard examples did not move accuracy measurably; the first repaired the blank-page and crossing heads, which few test drawings depend on, and the second corrected the pass rate. AUC rose at every step.
+
+`best_pilot_359_threshold070` (Aug 5) is left out of the table. It was trained on sideways pages, before the EXIF fix, and the test images are stored upright, so its 61.9% here is not a fair reading; the evidence for that fix remains the 47-row holdout (AUC 0.775 to 0.899).
+
 Remaining weaknesses, in order: drawings scored 1 (one criterion met) are still passed 27% of the time, mostly on a side count; Cuba pages score about ten points lower than Rep Dom pages; and the model sees only the central square of each photo at 224 pixels, so a small drawing, or one near the edge of the frame, is hard or impossible for it to read. Cropping to the drawing, larger input pictures, and contrast standardisation are untested ideas for that last point (`pentagon/PENTAGON_NEXT_TASKS.md`).
 
 The split, both checkpoints' predictions and the scripts are in `pentagon/eval/sheet_scored/` (git-ignored; the scores are study data).

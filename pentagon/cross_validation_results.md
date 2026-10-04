@@ -224,6 +224,14 @@ agree with the sheet on 83.6% of the 877 test drawings that have one (Rep Dom 84
 Cuba 82.8%). Across all sources, on drawings that have both: our labels against the
 sheet 94.2% (n=295), our labels against interviewers 80.9% (n=361).
 
+Earlier checkpoints on the same locked half (none was chosen or tuned on it):
+`best_pilot_augmented_1932` 78.5%, `min`-combiner AUC 0.871; `best_pilot_oversample_2796`
+78.5%, 0.881; `pentagon_score_v1_3384` 81.7%, 0.893; `pentagon_score_v2_3804` 82.4%, 0.901.
+Paired bootstrap, v2 minus the August 6 checkpoint: +3.8 points (95% CI +1.1 to +6.8),
+AUC +0.030 (95% CI +0.012 to +0.048). v1 minus the October 3 checkpoint: +3.2 points
+(95% CI +0.8 to +5.6). `best_pilot_359_threshold070` scored 61.9%, but it was trained on
+sideways pages and these images are stored upright, so that figure is not comparable.
+
 v2 is v1's recipe retrained with 60 mining-half drawings labeled blind: 30 the sheet
 scored 1 (20 of which v1 passed) and 30 the sheet scored 2 that v1 failed. By our labels,
 18 of those 20 passes were wrong (10 on a side count alone, 5 on the crossing alone), and
