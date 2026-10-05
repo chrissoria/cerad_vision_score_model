@@ -1,0 +1,660 @@
+---
+title: "Pentagon drawing: human scores and the machine score"
+subtitle: "CADAS, Dominican Republic and Cuba"
+date: today
+format:
+  html:
+    toc: true
+    toc-depth: 2
+    embed-resources: true
+    theme: cosmo
+execute:
+  echo: false
+  warning: false
+  message: false
+---
+
+```{=html}
+<style>
+table.table, table.caption-top { font-size: 1.08rem; }
+table.table td, table.table th { padding: 0.5rem 0.7rem; }
+.table-wide { overflow-x: auto; }
+</style>
+```
+
+```{r setup}
+library(haven)
+library(readxl)
+library(dplyr)
+library(knitr)
+library(ggplot2)
+library(patchwork)
+library(tidyr)
+library(kableExtra)
+
+data_dir <- "/Users/chrissoria/Documents/CADAS/Data"
+
+# One row per participant: machine scores and the interviewers' field score (0/1) come from
+# the pipeline output; Ty's 0/1/2 rescoring comes from his scoring sheets, because the
+# pipeline currently blanks his 2s in cs_32.
+read_country <- function(label, out_dir, in_dir, code) {
+  wide <- read_dta(file.path(data_dir, out_dir, "s_c_i_p_select.dta"),
+                   col_select = c(pid, machine_pent_012, machine_pent_score, cs_32_old, cs_interid, c_date,
+                                  s_2_3, s_2_8c, animals, delayed_word_recall_score, relscore)) |>
+    mutate(c_date = as.character(c_date), across(-c(pid, c_date), as.numeric))
+  sheet <- read_excel(file.path(data_dir, in_dir, paste0("ty_pent_scoring_in_", code, ".xlsx")),
+                      col_types = "text") |>
+    transmute(pid, score_012 = suppressWarnings(as.numeric(cs_40_ty))) |>
+    filter(!is.na(pid), score_012 %in% 0:2) |>
+    distinct(pid, .keep_all = TRUE)
+  trained <- read.csv(file.path(data_dir, in_dir, paste0("machine_pent_score_", code, ".csv")),
+                      colClasses = c(pid = "character")) |>
+    select(pid, pent_pic, in_training = machine_pent_in_training)
+  wide |>
+    left_join(sheet, by = "pid") |>
+    left_join(trained, by = "pid") |>
+    mutate(country = label,
+           field_01 = ifelse(cs_32_old %in% 0:1, cs_32_old, NA))
+}
+
+scores <- bind_rows(
+  read_country("Dominican Republic", "DR_out", "DR_in", "DR"),
+  read_country("Cuba", "CUBA_out", "CUBA_in", "CU")
+) |>
+  filter(!is.na(machine_pent_012))
+
+by_country <- function(d, f) bind_rows(
+  d |> group_by(country) |> f(),
+  d |> mutate(country = "Both") |> group_by(country) |> f()
+) |> mutate(country = factor(country, c("Dominican Republic", "Cuba", "Both"))) |> arrange(country)
+```
+
+## The scores
+
+- **Interviewers' score, 0 or 1.** The point recorded on the scoring form in the field.
+- **Machine.** A vision model that reads the photo. Its 0 or 1 score is 1 only when the
+  drawing meets both criteria: both shapes have five sides and the crossing is four-sided.
+  It also gives a 0 to 2 score, one point per criterion.
+- **Ty's rescoring, 0 to 2.** Ty scored the photos by hand, one point per criterion.
+- **Chris's labels, 0 or 1.** Chris labeled a subset of the photos on six checks to train
+  the machine. A drawing is given the point when it passes all six.
+
+Sections 1, 2, 3 and 7 compare the machine with the interviewers on the 0 or 1 score.
+Sections 4 and 5 bring in Ty's rescoring: to referee where the two disagree, and to follow
+all three over time. Section 6 adds Chris's labels as a fourth scorer.
+
+```{r shared-helpers}
+pct <- function(x) sprintf("%.2f", x)
+d01 <- filter(scores, !is.na(field_01))
+d012 <- filter(scores, !is.na(score_012))
+scores <- mutate(scores, cluster = substr(pid, 2, nchar(pid) - 5))
+
+kappa2 <- function(a, b) {
+  po <- mean(a == b); pe <- mean(a) * mean(b) + (1 - mean(a)) * (1 - mean(b)); (po - pe) / (1 - pe)
+}
+weighted_kappa <- function(a, b, k) {
+  o <- table(factor(a, 0:(k - 1)), factor(b, 0:(k - 1)))
+  w <- abs(outer(0:(k - 1), 0:(k - 1), "-")) / (k - 1)
+  e <- outer(rowSums(o), colSums(o)) / sum(o)
+  1 - sum(w * o) / sum(w * e)
+}
+
+grid_plot <- function(d, human, machine, k, title, ylab = "Interviewers") {
+  cells <- d |>
+    count(human = factor(.data[[human]], 0:(k - 1)), machine = factor(.data[[machine]], 0:(k - 1)),
+          .drop = FALSE) |>
+    group_by(human) |>
+    mutate(share = n / sum(n),
+           label = sprintf("%s\n%.2f", trimws(format(n, big.mark = ",")), share)) |>
+    ungroup()
+  ggplot(cells, aes(machine, human, fill = share)) +
+    geom_tile(colour = "white", linewidth = 1.5) +
+    geom_text(aes(label = label, colour = share > 0.5), size = 5.6, lineheight = 0.95) +
+    scale_fill_gradient(low = "#f2f6fa", high = "#1f5a8a", limits = c(0, 1), guide = "none") +
+    scale_colour_manual(values = c(`TRUE` = "white", `FALSE` = "#1a1a1a"), guide = "none") +
+    scale_x_discrete(position = "top") +
+    scale_y_discrete(limits = rev) +
+    coord_equal() +
+    labs(title = title, x = "Machine", y = ylab) +
+    theme_minimal(base_size = 16) +
+    theme(panel.grid = element_blank(), plot.title = element_text(size = 15, face = "bold"),
+          plot.title.position = "plot")
+}
+
+with_unseen <- function(d) bind_rows(
+  d |> mutate(group = country),
+  d |> mutate(group = "Both"),
+  d |> filter(in_training == 0) |> mutate(group = "Both, drawings the model never trained on")
+) |> mutate(group = factor(group, c("Dominican Republic", "Cuba", "Both",
+                                    "Both, drawings the model never trained on")))
+count_label <- function(d) format(nrow(d), big.mark = ",")
+
+# Group tables: Ty's row bold; the two kappa-with-Ty rows in the scorer's colour.
+styled_table <- function(wide) {
+  labels <- wide[[1]]
+  kable(wide, format = "html", align = paste0("l", strrep("r", ncol(wide) - 1))) |>
+    kable_styling(bootstrap_options = "condensed", full_width = TRUE) |>
+    row_spec(which(labels == "Kappa: interviewers and Ty"), color = "#c2703d", bold = TRUE) |>
+    row_spec(which(labels == "Kappa: machine and Ty"), color = "#1f5a8a", bold = TRUE) |>
+    row_spec(which(labels == "Mean score: Ty"), bold = TRUE)
+}
+```
+
+## 1. Average scores: the interviewers and the machine
+
+Every pentagon photo in the Dominican Republic and Cuba that has both an interviewer score
+and a machine score (`r count_label(d01)` drawings).
+
+```{r table-01}
+by_country(d01, \(g) summarise(g,
+    Drawings = n(),
+    Interviewers = mean(field_01),
+    Machine = mean(machine_pent_score))) |>
+  mutate(Drawings = format(Drawings, big.mark = ",")) |>
+  kable(digits = 2, col.names = c("", "Drawings", "Interviewers (mean)", "Machine (mean)"), align = "lrrr")
+```
+
+### Summary
+
+```{r summary1}
+gap_c <- d01 |> group_by(country) |> summarise(i = mean(field_01), m = mean(machine_pent_score))
+```
+
+The machine gives the point less often than the interviewers: `r pct(mean(d01$machine_pent_score))`
+of drawings against `r pct(mean(d01$field_01))`. It is the stricter grader in both
+countries, by `r pct(gap_c$i[gap_c$country == "Dominican Republic"] - gap_c$m[gap_c$country == "Dominican Republic"])`
+in the Dominican Republic and `r pct(gap_c$i[gap_c$country == "Cuba"] - gap_c$m[gap_c$country == "Cuba"])`
+in Cuba.
+
+## 2. Agreement on each drawing: the interviewers and the machine
+
+Rows are the interviewers' score and columns the machine's. Each cell gives the number of
+drawings and its proportion of the row.
+
+```{r grid-01}
+#| fig-width: 4.2
+#| fig-height: 4
+#| fig-align: center
+grid_plot(d01, "field_01", "machine_pent_score", 2, sprintf("Both countries (%s drawings)", count_label(d01)))
+```
+
+```{r grid-01-country}
+#| fig-width: 8
+#| fig-height: 4
+#| fig-align: center
+dr01 <- filter(d01, country == "Dominican Republic")
+cu01 <- filter(d01, country == "Cuba")
+grid_plot(dr01, "field_01", "machine_pent_score", 2, sprintf("Dominican Republic (%s)", count_label(dr01))) +
+  grid_plot(cu01, "field_01", "machine_pent_score", 2, sprintf("Cuba (%s)", count_label(cu01)))
+```
+
+```{r summary-01}
+with_unseen(d01) |>
+  group_by(group) |>
+  summarise(Drawings = format(n(), big.mark = ","),
+            same = sprintf("%.2f", mean(field_01 == machine_pent_score)),
+            strict = sprintf("%.2f", mean(field_01 == 1 & machine_pent_score == 0)),
+            lenient = sprintf("%.2f", mean(field_01 == 0 & machine_pent_score == 1)),
+            kappa = sprintf("%.2f", kappa2(field_01, machine_pent_score))) |>
+  kable(col.names = c("", "Drawings", "Same score", "Interviewers passed, machine failed",
+                      "Interviewers failed, machine passed", "Kappa"), align = "lrrrrr")
+```
+
+### Summary
+
+```{r summary2}
+agree <- function(d) mean(d$field_01 == d$machine_pent_score)
+row01 <- function(d, k) with(filter(d, field_01 == k), mean(machine_pent_score == k))
+```
+
+The machine gives the same score as the interviewers on `r pct(agree(d01))` of drawings
+(`r pct(agree(dr01))` in the Dominican Republic, `r pct(agree(cu01))` in Cuba). When they
+disagree it is usually the interviewers passing a drawing the machine fails
+(`r pct(mean(d01$field_01 == 1 & d01$machine_pent_score == 0))` of drawings, against
+`r pct(mean(d01$field_01 == 0 & d01$machine_pent_score == 1))` the other way).
+
+## 3. Scores by interviewer (Dominican Republic) and cluster (Cuba)
+
+One column per interviewer in the Dominican Republic and one per cluster in Cuba, with the
+machine's figure on the same drawings. Groups with fewer than 20 drawings are left out.
+
+```{r interviewer-table}
+group_summary <- function(country_name, by) scores |>
+  mutate(g = as.character(.data[[by]])) |>
+  filter(country == country_name, !is.na(g), !is.na(field_01)) |>
+  group_by(g) |>
+  filter(n() >= 20) |>
+  summarise(human01 = mean(field_01), machine01 = mean(machine_pent_score),
+            same = mean(field_01 == machine_pent_score),
+            kappa = kappa2(field_01, machine_pent_score), n = n(), .groups = "drop") |>
+  arrange(as.numeric(g))
+
+interviewer_table <- function(country_name, by = "cs_interid") {
+  d <- group_summary(country_name, by) |>
+    transmute(g,
+              `Mean score: interviewers` = sprintf("%.2f", human01),
+              `Mean score: machine` = sprintf("%.2f", machine01),
+              `Same score` = sprintf("%.2f", same),
+              Kappa = ifelse(is.nan(kappa), "n/a", sprintf("%.2f", kappa)),
+              n = as.character(n))
+  wide <- d |> pivot_longer(-g, names_to = " ") |> pivot_wider(names_from = g, values_from = value)
+  styled_table(wide)
+}
+```
+
+### Dominican Republic, by interviewer
+
+```{r interviewer-dr}
+interviewer_table("Dominican Republic")
+```
+
+### Cuba, by cluster
+
+::: {.table-wide}
+```{r cluster-cu}
+interviewer_table("Cuba", by = "cluster")
+```
+:::
+
+### Summary
+
+```{r summary3}
+grp_dr <- group_summary("Dominican Republic", "cs_interid")
+grp_cu <- group_summary("Cuba", "cluster") |> mutate(g = sub("^0", "", g))
+low_cu <- grp_cu |> filter(round(kappa, 2) <= 0.30) |> arrange(as.numeric(g))
+rng <- function(x) sprintf("%.2f to %.2f", min(x), max(x))
+low_dr <- grp_dr[which.min(grp_dr$kappa), ]
+```
+
+In the Dominican Republic agreement with the machine is steady across interviewers: kappa
+runs from `r rng(grp_dr$kappa)`, with interviewer `r low_dr$g` the lowest. In Cuba it
+varies far more by cluster, from `r rng(grp_cu$kappa)`, and `r nrow(low_cu)` of the
+`r nrow(grp_cu)` clusters (`r paste(low_cu$g, collapse = ", ")`) are at 0.30 or below.
+The interviewers in Cuba are generally more generous
+than the machine: they give the point more often in `r sum(grp_cu$human01 > grp_cu$machine01)`
+of the `r nrow(grp_cu)` clusters, by `r sprintf("%.2f", max(grp_cu$human01 - grp_cu$machine01))`
+at most.
+
+## 4. Are the interviewers generous? Or is the model strict or wrong?
+
+Ty's rescoring is used as the reference. A drawing counts as given the point by Ty when
+he scored it 2. This section uses the drawings that Ty, the interviewers and the machine
+all scored.
+
+```{r referee-data}
+three <- scores |>
+  filter(!is.na(score_012), !is.na(field_01)) |>
+  transmute(country, in_training, cs_interid, cluster, c_date, score_012, machine_pent_012,
+            Ty = as.integer(score_012 == 2), Interviewers = as.integer(field_01),
+            Machine = as.integer(machine_pent_score))
+three_dr <- filter(three, country == "Dominican Republic")
+three_cu <- filter(three, country == "Cuba")
+with_both <- function(d) bind_rows(d, mutate(d, country = "Both")) |>
+  mutate(country = factor(country, c("Dominican Republic", "Cuba", "Both")))
+```
+
+### Who is closer to Ty?
+
+The proportion of drawings each scorer gave the point, on the same drawings.
+
+```{r referee-errors}
+with_both(three) |>
+  group_by(country) |>
+  summarise(n = format(n(), big.mark = ","),
+            ty = mean(Ty), i = mean(Interviewers), m = mean(Machine)) |>
+  kable(digits = 2, align = "lrrrr",
+        col.names = c("", "n", "Ty (mean)", "Interviewers (mean)", "Machine (mean)"))
+```
+
+### Agreement between the three scorers
+
+Proportion of drawings on which each pair gave the same 0 or 1 score.
+
+```{r referee-plot}
+#| fig-width: 9.4
+#| fig-height: 4.6
+#| fig-align: center
+raters <- c("Ty", "Interviewers", "Machine")
+agreement_grid <- function(d, title, raters = c("Ty", "Interviewers", "Machine")) {
+  g <- expand.grid(a = raters, b = raters, stringsAsFactors = FALSE) |>
+    rowwise() |>
+    mutate(agree = mean(d[[a]] == d[[b]])) |>
+    ungroup() |>
+    mutate(a = factor(a, raters), b = factor(b, raters), label = sprintf("%.2f", agree))
+  ggplot(g, aes(b, a, fill = agree)) +
+    geom_tile(colour = "white", linewidth = 1.5) +
+    geom_text(aes(label = label), size = 6.5, colour = "white") +
+    scale_fill_gradient(low = "#9db7d0", high = "#1f5a8a", limits = c(0.6, 1), na.value = "#f2f6fa",
+                        guide = "none") +
+    scale_x_discrete(position = "top") + scale_y_discrete(limits = rev) + coord_equal() +
+    labs(title = title, x = NULL, y = NULL) +
+    theme_minimal(base_size = 16) +
+    theme(panel.grid = element_blank(), plot.title = element_text(size = 15, face = "bold"),
+          plot.title.position = "plot")
+}
+agreement_grid(three_dr, sprintf("Dominican Republic (%s drawings)", count_label(three_dr))) +
+  agreement_grid(three_cu, sprintf("Cuba (%s drawings)", count_label(three_cu)))
+```
+
+### By interviewer and cluster, with Ty's score
+
+Mean scores with Ty's added in bold, and each scorer's kappa with Ty. Counts are smaller
+than in section 3 because each drawing also needs a score from Ty.
+
+```{r referee-groups}
+referee_table <- function(d, by) {
+  g <- d |>
+    mutate(g = as.character(.data[[by]])) |>
+    filter(!is.na(g)) |>
+    group_by(g) |>
+    filter(n() >= 20) |>
+    summarise(`Mean score: interviewers` = sprintf("%.2f", mean(Interviewers)),
+              `Mean score: machine` = sprintf("%.2f", mean(Machine)),
+              `Mean score: Ty` = sprintf("%.2f", mean(Ty)),
+              `Kappa: interviewers and Ty` = sprintf("%.2f", kappa2(Interviewers, Ty)),
+              `Kappa: machine and Ty` = sprintf("%.2f", kappa2(Machine, Ty)),
+              n = as.character(n()), .groups = "drop") |>
+    arrange(as.numeric(g))
+  wide <- g |> pivot_longer(-g, names_to = " ") |> pivot_wider(names_from = g, values_from = value)
+  styled_table(wide)
+}
+```
+
+**Dominican Republic, by interviewer**
+
+```{r referee-dr}
+referee_table(three_dr, "cs_interid")
+```
+
+**Cuba, by cluster**
+
+::: {.table-wide}
+```{r referee-cu}
+referee_table(three_cu, "cluster")
+```
+:::
+
+### Summary
+
+```{r referee-summary}
+e <- function(d) list(i_gen = mean(d$Interviewers == 1 & d$Ty == 0), i_str = mean(d$Interviewers == 0 & d$Ty == 1),
+                      m_gen = mean(d$Machine == 1 & d$Ty == 0), m_str = mean(d$Machine == 0 & d$Ty == 1),
+                      i_same = mean(d$Interviewers == d$Ty), m_same = mean(d$Machine == d$Ty))
+ea <- e(three); ed <- e(three_dr); ec <- e(three_cu)
+pf <- function(d) { x <- filter(d, Interviewers == 1, Machine == 0); c(not_full = mean(x$Ty == 0), full = mean(x$Ty == 1)) }
+grp <- function(d, by) d |> mutate(g = .data[[by]]) |> filter(!is.na(g)) |> group_by(g) |> filter(n() >= 20) |>
+  summarise(i = kappa2(Interviewers, Ty), m = kappa2(Machine, Ty), .groups = "drop")
+gd <- grp(three_dr, "cs_interid"); gc <- grp(three_cu, "cluster")
+# Who Ty is closer to in each group: a kappa gap above 0.10 counts as a difference.
+side <- function(d, want) {
+  x <- d$g[if (want == "machine") d$m - d$i > 0.10 else if (want == "interviewers") d$i - d$m > 0.10 else abs(d$m - d$i) <= 0.10]
+  if (length(x) == 0) "none" else paste(sort(as.numeric(x)), collapse = ", ")
+}
+rng2 <- function(x) sprintf("%.2f to %.2f", min(x), max(x))
+```
+
+Measured against Ty, the interviewers are generous: they give the point too often on
+`r pct(ea$i_gen)` of drawings and too rarely on `r pct(ea$i_str)`, while the machine is
+balanced (`r pct(ea$m_gen)` and `r pct(ea$m_str)`). In the Dominican Republic the gap is
+mostly generous interviewers: Ty passed only `r pct(pf(three_dr)["full"])` of the drawings
+they passed and the machine failed. In Cuba it is both: Ty passed
+`r pct(pf(three_cu)["full"])` of those drawings, so there the machine is also wrong.
+Overall the machine gives Ty's answer on `r pct(ea$m_same)` of drawings and the
+interviewers on `r pct(ea$i_same)`.
+
+By interviewer in the Dominican Republic, judged by kappa: Ty is closer to the machine
+than to the interviewer for interviewers `r side(gd, "machine")`, closer to the
+interviewer for `r side(gd, "interviewers")`, and about the same for `r side(gd, "same")`.
+The machine's agreement with Ty is steadier across interviewers (`r rng2(gd$m)`) than the
+interviewers' own (`r rng2(gd$i)`).
+
+By cluster in Cuba: Ty is closer to the machine in clusters `r side(gc, "machine")`, closer
+to the interviewers in clusters `r side(gc, "interviewers")`, and about the same in the
+rest. Scoring standards varied between Cuba's interviewers, most visibly in clusters
+`r paste(sort(as.numeric(gc$g[order(gc$i)][1:3])), collapse = ", ")`, where the
+interviewers' kappa with Ty is lowest (`r rng2(sort(gc$i)[1:3])`). Across Cuba's clusters the
+machine's agreement with Ty ranges from `r rng2(gc$m)`, against `r rng2(gc$i)` for the
+interviewers.
+
+## 5. Scores over time
+
+The proportion of drawings given the point in each quarter of fieldwork, for Ty, the
+interviewers and the machine, on the drawings all three scored. Quarters with fewer than
+20 drawings are left out.
+
+```{r over-time}
+#| fig-width: 10.5
+#| fig-height: 4.6
+# Interview dates come as "2024-02-20" (DR) or "mar 22, 2023" (Cuba).
+parse_date <- function(x) {
+  iso <- suppressWarnings(as.Date(x, format = "%Y-%m-%d"))
+  m <- regmatches(x, regexec("^([A-Za-z]{3})[a-z]* ([0-9]{1,2}), ([0-9]{4})$", x))
+  txt <- vapply(m, function(p) if (length(p) == 4)
+    sprintf("%s-%02d-%02d", p[4], match(tolower(p[2]), tolower(month.abb)), as.integer(p[3])) else NA_character_,
+    character(1))
+  as.Date(ifelse(is.na(iso), txt, as.character(iso)))
+}
+timed <- three |>
+  mutate(date = parse_date(c_date)) |>
+  filter(!is.na(date)) |>
+  mutate(quarter = as.Date(sprintf("%s-%02d-01", format(date, "%Y"), (as.integer(format(date, "%m")) - 1) %/% 3 * 3 + 1)))
+by_quarter <- timed |>
+  group_by(country, quarter) |>
+  summarise(n = n(), Ty = mean(Ty), Interviewers = mean(Interviewers), Machine = mean(Machine), .groups = "drop") |>
+  filter(n >= 20) |>
+  mutate(country = factor(country, c("Dominican Republic", "Cuba")))
+by_quarter |>
+  pivot_longer(c(Ty, Interviewers, Machine), names_to = "scorer", values_to = "mean") |>
+  mutate(scorer = factor(scorer, c("Ty", "Interviewers", "Machine"))) |>
+  ggplot(aes(quarter, mean, colour = scorer, shape = scorer)) +
+  geom_line(linewidth = 1.1, alpha = 0.6) +
+  geom_point(size = 3.2, alpha = 0.7) +
+  guides(colour = guide_legend(override.aes = list(alpha = 1))) +
+  scale_shape_manual(values = c(Ty = 16, Interviewers = 16, Machine = 17), name = NULL) +
+  facet_wrap(~country, nrow = 1) +
+  scale_colour_manual(values = c(Ty = "#d4a017", Interviewers = "#c2703d", Machine = "#1f5a8a"), name = NULL) +
+  scale_x_date(date_breaks = "6 months", date_labels = "%b %Y") +
+  scale_y_continuous(limits = c(0, 1), breaks = seq(0, 1, 0.25)) +
+  labs(x = "Quarter of the interview", y = "Proportion given the point") +
+  theme_minimal(base_size = 14) +
+  theme(legend.position = "top", panel.grid.minor = element_blank(), strip.text = element_text(face = "bold"),
+        axis.text.x = element_text(angle = 30, hjust = 1))
+```
+
+`r count_label(timed)` drawings have a date and all three scores.
+
+### The same lines, adjusted for the number of drawings
+
+Markers are sized by the number of drawings in the quarter; bars are 95% intervals.
+
+```{r over-time-weighted}
+#| fig-width: 10.5
+#| fig-height: 5
+by_quarter |>
+  pivot_longer(c(Ty, Interviewers, Machine), names_to = "scorer", values_to = "mean") |>
+  mutate(scorer = factor(scorer, c("Ty", "Interviewers", "Machine")),
+         se = sqrt(mean * (1 - mean) / n),
+         lo = pmax(0, mean - 1.96 * se), hi = pmin(1, mean + 1.96 * se)) |>
+  ggplot(aes(quarter, mean, colour = scorer, shape = scorer)) +
+  geom_line(linewidth = 1, alpha = 0.6, position = position_dodge(width = 22)) +
+  geom_errorbar(aes(ymin = lo, ymax = hi), width = 0, linewidth = 0.8, alpha = 0.7,
+                position = position_dodge(width = 22), show.legend = FALSE) +
+  geom_point(aes(size = n), alpha = 0.8, position = position_dodge(width = 22)) +
+  facet_wrap(~country, nrow = 1) +
+  scale_colour_manual(values = c(Ty = "#d4a017", Interviewers = "#c2703d", Machine = "#1f5a8a"), name = NULL) +
+  scale_shape_manual(values = c(Ty = 16, Interviewers = 16, Machine = 17), name = NULL) +
+  scale_size_area(max_size = 6, breaks = c(25, 75, 150), name = "Drawings in the quarter") +
+  guides(colour = guide_legend(override.aes = list(alpha = 1, size = 3.5), order = 1),
+         shape = guide_legend(order = 1), size = guide_legend(order = 2)) +
+  scale_x_date(date_breaks = "6 months", date_labels = "%b %Y") +
+  scale_y_continuous(limits = c(0, 1), breaks = seq(0, 1, 0.25)) +
+  labs(x = "Quarter of the interview", y = "Proportion given the point") +
+  theme_minimal(base_size = 14) +
+  theme(legend.position = "top", legend.box = "vertical", panel.grid.minor = element_blank(),
+        strip.text = element_text(face = "bold"), axis.text.x = element_text(angle = 30, hjust = 1))
+```
+
+### Summary
+
+```{r over-time-summary}
+gap <- by_quarter |> mutate(i_gap = Interviewers - Ty, m_gap = Machine - Ty)
+gs <- function(c) filter(gap, country == c)
+worst <- function(c) { g <- gs(c); g[which.max(abs(g$i_gap)), ] }
+qlabel <- function(d) paste0("Q", (as.integer(format(d, "%m")) - 1) %/% 3 + 1, " ", format(d, "%Y"))
+```
+
+The machine tracks Ty more closely over time than the interviewers do: across quarters its
+proportion differs from Ty's by `r pct(mean(abs(gap$m_gap)))` on average, against
+`r pct(mean(abs(gap$i_gap)))` for the interviewers. Weighting each quarter by its number
+of drawings gives `r pct(weighted.mean(abs(gap$m_gap), gap$n))` and
+`r pct(weighted.mean(abs(gap$i_gap), gap$n))`. In the Dominican Republic the
+interviewers are above Ty in `r sum(gs("Dominican Republic")$i_gap > 0)` of
+`r nrow(gs("Dominican Republic"))` quarters, by
+`r sprintf("%.2f", abs(worst("Dominican Republic")$i_gap))` at most
+(`r qlabel(worst("Dominican Republic")$quarter)`). In Cuba they are above Ty in
+`r sum(gs("Cuba")$i_gap > 0)` of `r nrow(gs("Cuba"))` quarters, and their largest departure
+is `r sprintf("%.2f", abs(worst("Cuba")$i_gap))` `r ifelse(worst("Cuba")$i_gap < 0, "below", "above")`
+him (`r qlabel(worst("Cuba")$quarter)`).
+
+## 6. Chris's labels against Ty, the interviewers and the machine
+
+Chris's six labels per drawing are converted to a 0 or 1 score: 1 when the page has a
+drawing of two overlapping shapes, both five-sided, with a four-sided crossing. This
+section uses the drawings that all four scored.
+
+```{r chris-data}
+label_dir <- "/Users/chrissoria/Documents/Research/cerad_scoring_model/pentagon"
+read_labels <- function(f) read.csv(file.path(label_dir, f), colClasses = "character")
+chris <- bind_rows(read_labels("train_data.csv"), read_labels("test_data.csv")) |>
+  filter(filename != "1751029530638.jpg") |>   # downstream labels unresolved
+  transmute(pent_pic = filename,
+            Chris = as.integer(drawing_present == "drawing" & two_shapes == "two_shapes" &
+                                 overlapping == "overlapping" & center_four == "center_four" &
+                                 X5_sides_left == "five_sides" & X5_sides_right == "five_sides"))
+picked <- unlist(lapply(c("sheet_ones_v1", "sheet_twos_v1", "sheet_zeros_cu_v1", "sheet_zeros_cu_v2"),
+                        function(f) read_labels(paste0(f, "_labeled.csv"))$filename))
+four <- scores |>
+  inner_join(chris, by = "pent_pic") |>
+  filter(!is.na(score_012), !is.na(field_01)) |>
+  transmute(country, in_training, hard = pent_pic %in% picked, Chris,
+            Ty = as.integer(score_012 == 2), Interviewers = as.integer(field_01),
+            Machine = as.integer(machine_pent_score))
+four_dr <- filter(four, country == "Dominican Republic")
+four_cu <- filter(four, country == "Cuba")
+raters4 <- c("Chris", "Ty", "Interviewers", "Machine")
+```
+
+**The machine was trained on Chris's labels.** Of the drawings here, all but the
+`r sum(four$in_training == 0)` in the last row of the kappa table were in its training
+set, so its agreement with Chris on the rest is not an independent test. The labeled
+drawings are also not a random sample: `r sum(four$hard)` were picked because the machine
+and Ty disagreed on them.
+
+### Mean scores
+
+```{r chris-means}
+with_both(four) |>
+  group_by(country) |>
+  summarise(n = format(n(), big.mark = ","), c = mean(Chris),
+            ty = mean(Ty), i = mean(Interviewers), m = mean(Machine)) |>
+  kable(digits = 2, align = "lrrrrr",
+        col.names = c("", "n", "Chris (mean)", "Ty (mean)", "Interviewers (mean)", "Machine (mean)"))
+```
+
+### Agreement between the four scorers
+
+Proportion of drawings on which each pair gave the same 0 or 1 score.
+
+```{r chris-plot}
+#| fig-width: 11.5
+#| fig-height: 5.4
+#| fig-align: center
+agreement_grid(four_dr, sprintf("Dominican Republic (%s drawings)", count_label(four_dr)), raters4) +
+  agreement_grid(four_cu, sprintf("Cuba (%s drawings)", count_label(four_cu)), raters4)
+```
+
+### Kappa with Chris
+
+```{r chris-kappa}
+chris_kappa <- function(d, label) data.frame(
+  group = label, n = nrow(d), ty = kappa2(d$Chris, d$Ty),
+  i = kappa2(d$Chris, d$Interviewers), m = kappa2(d$Chris, d$Machine))
+ck <- bind_rows(
+  chris_kappa(four_dr, "Dominican Republic"),
+  chris_kappa(four_cu, "Cuba"),
+  chris_kappa(four, "Both"),
+  chris_kappa(filter(four, in_training == 0), "Both, drawings the machine never trained on"))
+ck |> kable(digits = 2, align = "lrrrr",
+            col.names = c("", "n", "Ty", "Interviewers", "Machine"))
+```
+
+### Summary
+
+```{r chris-summary}
+agree4 <- function(a, b, d = four) mean(d[[a]] == d[[b]])
+unseen4 <- filter(four, in_training == 0)
+```
+
+Chris and Ty are the closest pair in the report: they give the same score on
+`r pct(agree4("Chris", "Ty"))` of drawings (kappa `r pct(ck$ty[3])`) and the point at the
+same rate (`r pct(mean(four$Chris))` and `r pct(mean(four$Ty))`). The interviewers agree with Chris on `r pct(agree4("Chris", "Interviewers"))`
+(kappa `r pct(ck$i[3])`) and give the point more often (`r pct(mean(four$Interviewers))`),
+the same pattern as against Ty. The machine agrees with Chris on
+`r pct(agree4("Chris", "Machine"))` (kappa `r pct(ck$m[3])`); on the
+`r nrow(unseen4)` drawings it never trained on the figure is
+`r pct(agree4("Chris", "Machine", unseen4))` (kappa `r pct(ck$m[4])`), so the agreement is
+not only memorised, but that sample is small.
+
+## 7. Does the machine's score behave like a cognitive measure?
+
+Mean of each external measure among participants given 0 and given 1, by the
+interviewers' score and by the machine's.
+
+```{r validity}
+others <- c(`Age (years)` = "s_2_3", `Education (years)` = "s_2_8c",
+            `Animal naming (count)` = "animals",
+            `Delayed word recall (words)` = "delayed_word_recall_score",
+            `Informant report of decline` = "relscore")
+valid <- d01 |> mutate(s_2_8c = ifelse(s_2_8c > 30, NA, s_2_8c))
+
+group_means <- function(d) bind_rows(lapply(names(others), function(nm) {
+  bind_rows(
+    data.frame(scorer = "Interviewers", level = d$field_01, value = d[[others[[nm]]]]),
+    data.frame(scorer = "Machine", level = d$machine_pent_score, value = d[[others[[nm]]]])) |>
+    filter(!is.na(value)) |>
+    group_by(scorer, level) |>
+    summarise(mean = mean(value), se = sd(value) / sqrt(n()), .groups = "drop") |>
+    mutate(measure = nm)
+})) |> mutate(measure = factor(measure, names(others)))
+
+rho <- function(x, y) { ok <- !is.na(x) & !is.na(y); cor(x[ok], y[ok], method = "spearman") }
+validity_rows <- function(d) bind_rows(lapply(names(others), function(nm) {
+  y <- d[[others[[nm]]]]
+  data.frame(measure = nm, n = sum(!is.na(y)), i01 = rho(d$field_01, y), m01 = rho(d$machine_pent_score, y))
+}))
+validity_table <- function(d) validity_rows(d) |>
+  mutate(n = format(n, big.mark = ",")) |>
+  kable(digits = 2, align = "lrrr", col.names = c("", "n", "Interviewers", "Machine"))
+```
+
+```{r validity-plot-01}
+#| fig-width: 11
+#| fig-height: 3.8
+ggplot(group_means(valid), aes(factor(level), mean, colour = scorer, group = scorer)) +
+  geom_line(linewidth = 0.9, position = position_dodge(width = 0.25)) +
+  geom_pointrange(aes(ymin = mean - 1.96 * se, ymax = mean + 1.96 * se),
+                  position = position_dodge(width = 0.25), size = 0.45) +
+  facet_wrap(~measure, scales = "free_y", nrow = 1, labeller = label_wrap_gen(width = 18)) +
+  scale_colour_manual(values = c(Interviewers = "#c2703d", Machine = "#1f5a8a"), name = NULL) +
+  labs(x = "Pentagon score, 0 or 1", y = "Average in the group") +
+  theme_minimal(base_size = 13) +
+  theme(legend.position = "top", panel.grid.minor = element_blank(), strip.text = element_text(face = "bold"))
+```
+
+Both countries together, `r count_label(valid)` drawings. Bars are 95% intervals.
+
+### Summary
+
+The two lines overlap on every measure: whichever score sorts the participants, those
+given the point are younger, more schooled, and do better on the other tests. The
+machine's score carries the same cognitive signal as the interviewers'.
