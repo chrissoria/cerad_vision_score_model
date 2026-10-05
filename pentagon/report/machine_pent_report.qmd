@@ -35,8 +35,7 @@ library(kableExtra)
 data_dir <- "/Users/chrissoria/Documents/CADAS/Data"
 
 # One row per participant: machine scores and the interviewers' field score (0/1) come from
-# the pipeline output; Ty's 0/1/2 rescoring comes from his scoring sheets, because the
-# pipeline currently blanks his 2s in cs_32.
+# the pipeline output; Ty's 0/1/2 rescoring comes from his scoring sheets.
 read_country <- function(label, out_dir, in_dir, code) {
   wide <- read_dta(file.path(data_dir, out_dir, "s_c_i_p_select.dta"),
                    col_select = c(pid, machine_pent_012, machine_pent_score, cs_32_old, cs_interid, c_date,
@@ -81,7 +80,8 @@ by_country <- function(d, f) bind_rows(
 
 Sections 1, 2, 3 and 7 compare the machine with the interviewers on the 0 or 1 score.
 Sections 4 and 5 bring in Ty's rescoring: to referee where the two disagree, and to follow
-all three over time. Section 6 adds Chris's labels as a fourth scorer.
+all three over time. Section 6 adds Chris's labels as a fourth scorer. Section 8 reruns
+the 10/66 dementia algorithm with the machine's point in place of the interviewers'.
 
 ```{r shared-helpers}
 pct <- function(x) sprintf("%.2f", x)
@@ -184,8 +184,8 @@ grid_plot(d01, "field_01", "machine_pent_score", 2, sprintf("Both countries (%s 
 #| fig-align: center
 dr01 <- filter(d01, country == "Dominican Republic")
 cu01 <- filter(d01, country == "Cuba")
-grid_plot(dr01, "field_01", "machine_pent_score", 2, sprintf("Dominican Republic (%s)", count_label(dr01))) +
-  grid_plot(cu01, "field_01", "machine_pent_score", 2, sprintf("Cuba (%s)", count_label(cu01)))
+grid_plot(dr01, "field_01", "machine_pent_score", 2, sprintf("Dominican Republic (%s drawings)", count_label(dr01))) +
+  grid_plot(cu01, "field_01", "machine_pent_score", 2, sprintf("Cuba (%s drawings)", count_label(cu01)))
 ```
 
 ```{r summary-01}
@@ -320,12 +320,15 @@ agreement_grid <- function(d, title, raters = c("Ty", "Interviewers", "Machine")
     rowwise() |>
     mutate(agree = mean(d[[a]] == d[[b]])) |>
     ungroup() |>
-    mutate(a = factor(a, raters), b = factor(b, raters), label = sprintf("%.2f", agree))
-  ggplot(g, aes(b, a, fill = agree)) +
+    mutate(same = a == b, a = factor(a, raters), b = factor(b, raters),
+           label = sprintf("%.2f", agree), shade = ifelse(same, NA, agree))
+  # The diagonal is a scorer against itself: shown in grey so the pairs stand out.
+  ggplot(g, aes(b, a, fill = shade)) +
     geom_tile(colour = "white", linewidth = 1.5) +
-    geom_text(aes(label = label), size = 6.5, colour = "white") +
-    scale_fill_gradient(low = "#9db7d0", high = "#1f5a8a", limits = c(0.6, 1), na.value = "#f2f6fa",
-                        guide = "none") +
+    geom_text(aes(label = label, colour = !same & agree >= 0.84), size = 6.5) +
+    scale_fill_gradient(low = "#dbe6f1", high = "#1f5a8a", limits = c(0.75, 0.95), oob = scales::squish,
+                        na.value = "#ececec", guide = "none") +
+    scale_colour_manual(values = c(`TRUE` = "white", `FALSE` = "#1a1a1a"), guide = "none") +
     scale_x_discrete(position = "top") + scale_y_discrete(limits = rev) + coord_equal() +
     labs(title = title, x = NULL, y = NULL) +
     theme_minimal(base_size = 16) +
@@ -469,7 +472,7 @@ Markers are sized by the number of drawings in the quarter; bars are 95% interva
 
 ```{r over-time-weighted}
 #| fig-width: 10.5
-#| fig-height: 5
+#| fig-height: 4.6
 by_quarter |>
   pivot_longer(c(Ty, Interviewers, Machine), names_to = "scorer", values_to = "mean") |>
   mutate(scorer = factor(scorer, c("Ty", "Interviewers", "Machine")),
@@ -490,7 +493,8 @@ by_quarter |>
   scale_y_continuous(limits = c(0, 1), breaks = seq(0, 1, 0.25)) +
   labs(x = "Quarter of the interview", y = "Proportion given the point") +
   theme_minimal(base_size = 14) +
-  theme(legend.position = "top", legend.box = "vertical", panel.grid.minor = element_blank(),
+  theme(legend.position = "top", legend.box = "horizontal", legend.spacing.x = unit(1.2, "lines"),
+        legend.title = element_text(size = 12), panel.grid.minor = element_blank(),
         strip.text = element_text(face = "bold"), axis.text.x = element_text(angle = 30, hjust = 1))
 ```
 
@@ -658,3 +662,117 @@ Both countries together, `r count_label(valid)` drawings. Bars are 95% intervals
 The two lines overlap on every measure: whichever score sorts the participants, those
 given the point are younger, more schooled, and do better on the other tests. The
 machine's score carries the same cognitive signal as the interviewers'.
+
+## 8. Does the machine's point change the 10/66 results?
+
+The pentagon is one of 26 items in the 10/66 cognitive score. The algorithm was run twice
+on the participants with both scores, once with the interviewers' pentagon point and once
+with the machine's, everything else held fixed
+(`Do/3_Derived/cog_algorithms/1066_pentagon_source_compare.do`).
+
+```{r downstream-data}
+read_compare <- function(label, out_dir) {
+  read_dta(file.path(data_dir, out_dir, "pentagon_source_compare.dta")) |>
+    filter(pent_both == 1) |>
+    mutate(across(-pid, as.numeric), country = label)
+}
+down <- bind_rows(read_compare("Dominican Republic", "DR_out"), read_compare("Cuba", "CUBA_out"))
+classified <- filter(down, !is.na(cadas_dem1066_field), !is.na(cadas_dem1066_machine))
+```
+
+### Cognitive score
+
+```{r downstream-cogscore}
+with_both(down) |>
+  group_by(country) |>
+  summarise(n = format(n(), big.mark = ","),
+            field = mean(cogscore_field), machine = mean(cogscore_machine),
+            r = cor(cogscore_field, cogscore_machine)) |>
+  mutate(r = sprintf("%.3f", r)) |>
+  kable(digits = 2, align = "lrrrr",
+        col.names = c("", "n", "Mean, interviewers' point", "Mean, machine's point", "Correlation"))
+```
+
+### Dementia classification
+
+CADAS 10/66. Proportion classified with dementia under each pentagon point, and the
+participants whose classification changes. `r nrow(down) - nrow(classified)` participants have no
+classification under either point and are left out. In Cuba the CADAS 10/66 model is refit
+in each run, so its row also includes a small shift in the coefficients; in the Dominican
+Republic the coefficients are fixed.
+
+```{r downstream-dementia}
+dementia_rows <- function(d, f, m, label) with_both(d) |>
+  group_by(country) |>
+  summarise(Algorithm = label, n = n(),
+            p_field = mean(.data[[f]]), p_machine = mean(.data[[m]]),
+            gained = sum(.data[[f]] == 0 & .data[[m]] == 1),
+            lost = sum(.data[[f]] == 1 & .data[[m]] == 0),
+            kappa = kappa2(.data[[f]], .data[[m]]), .groups = "drop")
+dementia <- dementia_rows(classified, "cadas_dem1066_field", "cadas_dem1066_machine", "CADAS 10/66")
+dementia |>
+  filter(country != "Both") |>
+  mutate(n = format(n, big.mark = ","), p_field = sprintf("%.3f", p_field),
+         p_machine = sprintf("%.3f", p_machine), kappa = sprintf("%.3f", kappa)) |>
+  select(country, n, p_field, p_machine, gained, lost, kappa) |>
+  kable(align = "lrrrrrr",
+        col.names = c("", "n", "Dementia, interviewers' point",
+                      "Dementia, machine's point", "Become dementia", "Become not dementia",
+                      "Kappa"))
+```
+
+### Dementia probability
+
+Dominican Republic, CADAS 10/66. The change in each participant's dementia probability
+when the machine's pentagon point replaces the interviewers' (machine minus interviewers),
+sorted from the largest decrease to the largest increase.
+
+```{r downstream-probability}
+#| fig-width: 10
+#| fig-height: 4.2
+prob_dr <- classified |> filter(country == "Dominican Republic")
+prob_diff <- prob_dr |>
+  transmute(field = cadas_dem1066_score_field, machine = cadas_dem1066_score_machine) |>
+  filter(!is.na(field), !is.na(machine)) |>
+  mutate(diff = machine - field) |>
+  arrange(diff) |>
+  mutate(person = row_number())
+n_down <- sum(prob_diff$diff < -1e-4)
+n_up <- sum(prob_diff$diff > 1e-4)
+ggplot(prob_diff, aes(person, diff)) +
+  geom_area(fill = "#1f5a8a", alpha = 0.25) +
+  geom_line(colour = "#1f5a8a", linewidth = 0.5) +
+  geom_hline(yintercept = 0, colour = "grey30", linewidth = 0.3) +
+  annotate("text", x = n_down + 12, y = -0.045, hjust = 0, size = 4.6,
+           label = sprintf("%s lower", n_down)) +
+  annotate("text", x = n_down + (nrow(prob_diff) - n_down - n_up) / 2, y = 0.006, size = 4.6,
+           label = sprintf("%s unchanged", format(nrow(prob_diff) - n_down - n_up, big.mark = ","))) +
+  annotate("text", x = nrow(prob_diff) - n_up - 12, y = 0.045, hjust = 1, size = 4.6,
+           label = sprintf("%s higher", n_up)) +
+  scale_x_continuous(labels = scales::comma) +
+  labs(x = "Participants, sorted by change",
+       y = "Change in dementia probability") +
+  theme_minimal(base_size = 14) +
+  theme(panel.grid.minor = element_blank(), strip.text = element_text(face = "bold"))
+```
+
+### Summary
+
+```{r downstream-summary}
+drow <- function(cn) filter(dementia, country == cn)
+moved <- function(cn) drow(cn)$gained + drow(cn)$lost
+```
+
+Using the machine's point changes the cognitive score for
+`r pct(mean(abs(down$cogscore_diff_machine_field) >= 0.5))` of participants, by one item
+(1.03 points), and lowers its mean by
+`r sprintf("%.2f", mean(down$cogscore_field) - mean(down$cogscore_machine))`. In the
+Dominican Republic the dementia probability changes for
+`r sum(abs(prob_diff$diff) > 1e-4)` of `r format(nrow(prob_diff), big.mark = ",")`
+participants (`r sum(prob_diff$diff > 1e-4)` up, `r sum(prob_diff$diff < -1e-4)` down),
+never by more than `r sprintf("%.2f", max(abs(prob_diff$diff)))`. The classification
+changes for `r moved("Dominican Republic")` of
+`r format(drow("Dominican Republic")$n, big.mark = ",")` participants in the Dominican
+Republic and `r moved("Cuba")` of `r format(drow("Cuba")$n, big.mark = ",")` in Cuba
+(kappa `r sprintf("%.3f", drow("Dominican Republic")$kappa)` and
+`r sprintf("%.3f", drow("Cuba")$kappa)`), and dementia prevalence moves by 0.002 in each.

@@ -11,7 +11,7 @@ CADAS `machine_pent_012` / `machine_pent_score` columns and the pentagon report
 (`CADAS/pentagon_report/machine_pent_report.qmd`). No different architecture is planned.
 The reasons: it agrees with the careful re-scoring as often as the interviewers' field
 scores do (83.6% on the 918 locked drawings), its score relates to age, education and
-other cognitive tests as strongly as the human scores do (report section 5), and the last
+other cognitive tests as strongly as the human scores do (report section 7), and the last
 two retrains each moved accuracy by one to two points, within noise.
 
 If work resumes, change the input before the model: (1) stop cutting to the central
@@ -70,8 +70,11 @@ Open items, none of which needs more modeling to call this version done:
   a page was scored `no_drawing` in the blind test. The gate was trained on
   stimulus-only pages and can confuse the two.
 - **Task 4**, pages with no page in frame or a cut-off drawing: still needs a policy.
-- **Human benchmark.** All labels come from one rater; a second rater on the same
-  drawings would say how 80-83% compares with human agreement.
+- **Human benchmark.** Now available (report section 6). Chris's labels and Ty's
+  rescoring, made independently, give the same 0/1 score on 0.94 of the 284 drawings not
+  picked from Ty's scores (kappa 0.87); 0.89 (kappa 0.75) on the 83 that were. Quote the
+  284. They are not a random sample, and the two used different procedures (six checks
+  against a direct 0 to 2 score).
 - **Task 7**, retraining circle and cube with EXIF-upright loading, and **Task 8**,
   committing: not started.
 - **Ideas parked on 2026-10-04**, all aimed at small or off-centre drawings and side
@@ -99,6 +102,11 @@ breakdown of the v3 scores against Ty's rescoring. v3 stays locked; these are fo
 round. Everything is on the 0/1 score, with Ty's counted as 1 when he scored 2. "Unseen"
 means drawings v3 did not train on that Ty scored (834 Rep Dom, 892 Cuba).
 
+**The breakdown includes the locked test half** (895 of the 1,726 unseen drawings). It
+describes where the errors are; it must not be used to pick a threshold, and no drawing
+for labeling may come from the locked half. Every batch below is from the mining half
+only, which roughly halves the counts.
+
 What the breakdown shows:
 
 | | Rep Dom | Cuba |
@@ -123,11 +131,14 @@ The machine's mean there is not low (0.34, Ty 0.31, interviewer 0.31, on 341 dra
 What is low is its kappa with Ty, 0.68, against 0.80 for the interviewer, who is the most
 accurate in Rep Dom. The machine misses 18% of the drawings Ty gave the point (19
 drawings; lowest head `5_sides_right` in 12) and passes 29 he did not (24 of them his 1s).
-Its miss rate was 0.10 in 2023 and 0.23 in 2024.
+Its miss rate was 0.10 in 2023 and 0.23 in 2024. Of those 48 errors, 11 are already in
+training and 23 are in the locked half.
 
-- [ ] Pull the 19 misses and 29 false passes into a blind sheet and label them.
-- [ ] Look at the 2024 misses for a common cause: a different form, camera, or framing.
-- [ ] Check interviewer 5 the same way: miss rate 0.29 on 103 drawings, the highest.
+- [ ] Label the 7 misses and 7 false passes in the mining half, in a blind sheet.
+- [ ] Look at the 2024 misses in the mining half and training pool for a common cause: a
+      different form, camera, or framing.
+- [ ] Interviewer 5 has the highest miss rate (0.29 on 103 drawings) but only 2 errors
+      in the mining half, so there is nothing to label; note it and move on.
 
 ### B. Cuba false passes
 
@@ -135,9 +146,9 @@ Cuba's false-pass rate is nearly three times Rep Dom's and explains most of the 
 between the countries. Worst clusters: 11 (0.43, kappa 0.43), 4 (0.30), and 7 (0.50 on few
 drawings). Cluster 9 is the reverse, missing 0.44 of Ty's passes, on 22 drawings.
 
-- [ ] Label a blind batch of Cuba drawings Ty scored 1 that the machine passes, weighted
-      to clusters 4, 7 and 11.
-- [ ] Label the cluster 9 misses.
+- [ ] Label the Cuba drawings in the mining half that Ty scored 1 and the machine
+      passes: 21 in all, 8 of them in clusters 4 and 11 (none in 7).
+- [ ] Cluster 9 has 2 misses in the mining half; add them to the same batch.
 - [ ] In clusters 7 and 11 the interviewers also disagree with Ty (kappa 0.16 and 0.07),
       so check whether those photos differ (form, lighting, crop) before blaming the model.
 
@@ -159,8 +170,51 @@ The model separates the poles well and the middle badly, as in every earlier tes
 ### E. Housekeeping before any retrain
 
 - [ ] Set aside a fresh test set first. The locked 918 have compared three checkpoints.
-- [ ] Ty's newer sheets in Downloads add 48 Rep Dom and 81 Cuba scores; bring them in.
-- [ ] If a retrain happens for any of the above, fold the 48 holdout drawings in then.
+      Puerto Rico is the candidate (section F).
+- [ ] Freeze one version of Ty's scores for the report and any paper. His newer sheets
+      in Downloads add 48 Rep Dom and 81 Cuba scores; decide in advance that new scores
+      go to the mining half or a fresh test set, never into the 918.
+- [ ] Keep the 48 holdout drawings out of training. They are the only drawings where
+      Chris's labels test the machine unseen. Revisit only if Puerto Rico takes that role.
+
+### F. Puerto Rico as the held-out site
+
+No Puerto Rico drawing has been used for training, tuning or picking examples. Keep it
+that way: no mining, no machine scores looked at, no labeling, until the design is fixed.
+It is a held-out site within the same study (new country, interviewers and participants;
+same protocol, team and tablets), and should be called that.
+
+- [ ] Fix the design first: a random sample of about 300 to 400 drawings chosen in
+      advance, the metrics, and the model version (v3). Run the model once, after scoring.
+- [ ] Reference score from a careful rescoring, not the interviewers' field score.
+- [ ] Chris and Ty both score a random 150 to 200 blind, for a designed reliability figure.
+- [ ] Ty has already scored 139 Puerto Rico drawings (`PR_in/ty_pent_scoring_in_PR.xlsx`:
+      30 zeros, 29 ones, 80 twos). Decide whether they are the reference as they stand or
+      are set aside; find out how they were chosen.
+- [ ] Check which paper form Puerto Rico used and where its photos are.
+- [ ] If Puerto Rico drawings might later be wanted for training, hold back a second
+      untouched sample now.
+
+### G. Blindness and selection records
+
+Chris never saw Ty's score for a drawing, but four batches were built from Ty's scores
+(`sheet_ones_v1`, `sheet_twos_v1`, `sheet_zeros_cu_v1`, `sheet_zeros_cu_v2`; 93 drawings,
+83 of them in report section 6), so his score was known for the batch. That is fine for
+training and not for a reliability figure. The batches in A to C have the same design.
+
+- [ ] Add a column to `train_data.csv` recording how each drawing was selected (random,
+      targeted by label, targeted by Ty's score, targeted by machine score).
+- [ ] Either mix each new targeted batch with random drawings so its make-up is not
+      known, or exclude targeted drawings from any agreement figure. Do the second for
+      the existing 93.
+
+### H. For a paper
+
+- [ ] Downstream check: does using the machine's point in place of the interviewer's
+      change cognitive totals or dementia classification?
+- [ ] Confidence intervals that account for clustering by interviewer.
+- [ ] Confirm whether Ty could see the interviewers' scores when he rescored, and that
+      he scored before any machine scores existed.
 
 ## Task 1: Finish The `drawing_present` Gate
 
