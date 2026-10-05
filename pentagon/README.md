@@ -4,7 +4,7 @@ Starter multi-label classifier for an overlapping pentagons copy task. This scaf
 
 ## Status
 
-This is a work-in-progress scoring model, not a production checkpoint. The current assumption is a copy task involving two overlapping pentagons. Before training a production model, confirm the exact source instrument, form, scoring rubric, and redistribution limits.
+As of October 4, 2026 the project has settled on `pentagon_score_v3_4134` as the model in use for the CADAS study columns; further model work is parked (see `pentagon/PENTAGON_NEXT_TASKS.md`). It remains a first-pass research scorer, not a validated clinical instrument. The current assumption is a copy task involving two overlapping pentagons. Before training a production model, confirm the exact source instrument, form, scoring rubric, and redistribution limits.
 
 As of October 4, 2026, the modeling pool has `587` labeled rows under the dependency-masked scoring rules below: `539` training-pool rows and a fixed `48`-row expanded holdout. `15` training rows point at source images that are no longer on Drive (`no_drawing_pentagon1-8.jpeg`, `right_side_5_left_no{2,4,6,7,8,9,10}.jpeg`) and are skipped when the training set is built, leaving `524` trainable drawings. The clean headline holdout excludes `1751029530638.jpg`, a single unresolved downstream-scoring row, leaving `47` evaluable holdout rows.
 

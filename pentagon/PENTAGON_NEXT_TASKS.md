@@ -6,6 +6,19 @@ targeted side-count examples, threshold sweep).
 
 ## Where Things Stand
 
+**Decision (2026-10-04): settled on `pentagon_score_v3_4134`.** It is the model used for the
+CADAS `machine_pent_012` / `machine_pent_score` columns and the pentagon report
+(`CADAS/pentagon_report/machine_pent_report.qmd`). No different architecture is planned.
+The reasons: it agrees with the careful re-scoring as often as the interviewers' field
+scores do (83.6% on the 918 locked drawings), its score relates to age, education and
+other cognitive tests as strongly as the human scores do (report section 5), and the last
+two retrains each moved accuracy by one to two points, within noise.
+
+If work resumes, change the input before the model: (1) stop cutting to the central
+square and use larger pictures, (2) crop to the drawing, (3) only then a different model.
+Set aside a fresh test set first, from the roughly 830 unlabeled scored drawings left in
+the mining half: the locked half has now compared three checkpoints.
+
 Locked model (2026-10-04): `pentagon/checkpoints/pentagon_score_v3_4134.pt` (524 drawings: v2's 491 plus 33 Cuba drawings the sheet scored 0). It replaced `pentagon/checkpoints/pentagon_score_v2_3804.pt`, described next. A drawing
 passes when all six heads, the `drawing_present` gate included, score at least `0.70`
 after score calibration. Trained on all 491 trainable drawings: the 431 behind
