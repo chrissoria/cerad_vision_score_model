@@ -241,3 +241,30 @@ drawing relabeled after a second look) and 1 could not be judged.
 
 Files: `pentagon/eval/sheet_scored/` (split, predictions for both checkpoints, scripts;
 git-ignored), `pentagon/sheet_ones_v1_labeled.csv`, `pentagon/sheet_twos_v1_labeled.csv`.
+
+## v3: Cuba Drawings The Sheet Scored 0 (2026-10-04)
+
+Scoring every study photo showed `pentagon_score_v2_3804` agreeing with the sheet's 0s on
+57% of Cuba drawings against 83% in Rep Dom, mostly by awarding the four-sided-crossing
+point. 33 Cuba mining-half drawings the sheet scored 0 were labeled blind (28 of them
+given 1 or 2 by v2): by our labels 29 are 0, three are 1 and one is 2, so the sheet was
+right on most. `pentagon_score_v3_4134` is the same recipe on 524 drawings.
+
+| Locked test half (918) | `pentagon_score_v2_3804` | `pentagon_score_v3_4134` |
+| --- | ---: | ---: |
+| 0/1 agreement with the sheet (pass = 2) | 82.4% | 83.6% (95% CI 81-86%) |
+| False passes / false fails | 77 / 85 | 85 / 66 |
+| Pass rate (sheet 46.3%) | 45.4% | 48.4% |
+| AUC of `pass_probability` | 0.904 | 0.911 |
+| Same 0/1/2 score as the sheet | 73.3% | 75.7% |
+| Within one point | 96.2% | 96.4% |
+| Weighted kappa, 0/1/2 | 0.665 | 0.700 |
+| Sheet 0s / 1s / 2s given the same score | 75% / 58% / 80% | 84% / 47% / 84% |
+| Cuba: sheet 0s given 0 | 59% | 73% |
+| Rep Dom / Cuba 0/1 agreement | 87.4% / 77.9% | 89.3% / 78.5% |
+
+Paired differences, v3 minus v2: 0/1 agreement +1.2 points (95% CI -1.2 to +3.5; fixed 62,
+broke 51); exact 0/1/2 +2.4 points (95% CI -0.2 to +5.1; fixed 90, broke 68). The 0/1/2
+score is one point when both shapes are five-sided (overlap not required) and one when the
+crossing is four-sided. This is the third checkpoint compared on the locked half.
+Clean 47-row holdout: 91.5% at `min` 0.70, AUC 0.929.

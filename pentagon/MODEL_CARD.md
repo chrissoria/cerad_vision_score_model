@@ -9,7 +9,7 @@ tags:
   - pentagon-copy
 ---
 
-# PentagonScore v2.0
+# PentagonScore v3.0
 
 PentagonScore scores photographs of the overlapping-pentagons copy item used in
 cognitive assessment. It returns a 0/1 score per drawing, the two criteria the score
@@ -69,7 +69,7 @@ Photos are turned upright using their EXIF orientation, resized so the short sid
 
 ## Training data
 
-491 drawings: photographs of participants' pages from a population study of older
+524 drawings: photographs of participants' pages from a population study of older
 adults in the Dominican Republic and Cuba, plus a small number of pages staged to
 cover rare cases (pages with no drawing, crossings that are not four-sided). Each
 drawing was labeled on the six checks by one rater, counting sides literally and
@@ -84,13 +84,14 @@ the photographs.
 
 | | Drawings | Agreement with the human rescoring |
 | --- | ---: | ---: |
-| All | 918 | 82.4% (95% CI 80-85%) |
-| Dominican Republic | 430 | 87.4% |
-| Cuba | 488 | 77.9% |
+| All | 918 | 83.6% (95% CI 81-86%) |
+| Dominican Republic | 430 | 89.3% |
+| Cuba | 488 | 78.5% |
 | Interviewers' field scores, same drawings | 877 | 83.6% |
 
-Sensitivity 80.0%, specificity 84.4%, AUC of `pass_probability` 0.904. The model
-passes 45.4% of the test drawings; the human rescoring passes 46.3%.
+Sensitivity 84.5%, specificity 82.8%, AUC of `pass_probability` 0.911. The model
+passes 48.4% of the test drawings; the human rescoring passes 46.3%. Three versions of
+the model have been compared on this test set.
 
 Against the labels used for training, grouped 5-fold cross-validation of the same
 recipe on an earlier 401-drawing pool gave 84.8% (95% CI 81-88%).
@@ -99,7 +100,7 @@ recipe on an earlier 401-drawing pool gave 84.8% (95% CI 81-88%).
 
 - About one drawing in six is scored differently from a careful human. Use single
   scores with caution and review borderline drawings.
-- Drawings that meet only one of the two criteria are still passed about 27% of the
+- Drawings that meet only one of the two criteria are still passed about 33% of the
   time, mostly when one shape is not five-sided.
 - Accuracy is about ten points lower on the Cuba pages, which use a different form.
 - The model sees only the central square of each photo at 224 pixels. A small

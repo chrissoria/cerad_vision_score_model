@@ -1,18 +1,20 @@
 # PentagonScore Next Tasks
 
-Updated: 2026-10-04 (v2 locked after the independent test). Task list written 2026-08-06; it
+Updated: 2026-10-04 (v3 locked; scores merged into the CADAS pipeline). Task list written 2026-08-06; it
 supersedes the 2026-08-05 list, whose items are all complete (expanded holdout,
 targeted side-count examples, threshold sweep).
 
 ## Where Things Stand
 
-Locked model (2026-10-04): `pentagon/checkpoints/pentagon_score_v2_3804.pt`. A drawing
+Locked model (2026-10-04): `pentagon/checkpoints/pentagon_score_v3_4134.pt` (524 drawings: v2's 491 plus 33 Cuba drawings the sheet scored 0). It replaced `pentagon/checkpoints/pentagon_score_v2_3804.pt`, described next. A drawing
 passes when all six heads, the `drawing_present` gate included, score at least `0.70`
 after score calibration. Trained on all 491 trainable drawings: the 431 behind
 `pentagon_score_v1_3384` plus 60 from the mining half of the rescoring sheet. Details in
 `pentagon/README.md` and `pentagon/cross_validation_results.md`.
 
-Numbers to quote:
+Numbers to quote for v3, on the 918 locked test drawings: 0/1 agreement with the sheet 83.6% (95% CI 81-86%), same 0/1/2 score 75.7%, weighted kappa 0.70; Rep Dom 89.3%, Cuba 78.5%. Its weak spot is the sheet's 1s (47% matched). `machine_pent_012` and `machine_pent_score` are merged into the CADAS pipeline for DR and Cuba (`score_cadas_pentagons.py`; rules in `CADAS/docs/machine_pent_score.md`).
+
+Numbers for v2:
 
 - Independent test, 918 unseen participant drawings, against the separate 0/1/2
   rescoring sheet: 82.4% (95% CI 80-85%), sensitivity 80.0%, specificity 84.4%,

@@ -1,13 +1,13 @@
 # PentagonScore Release: Where We Stopped
 
-Paused 2026-10-04. Nothing has been published anywhere. This file lists what exists
+Paused 2026-10-04. The release folder was rebuilt for v3.0 later the same day. Nothing has been published anywhere. This file lists what exists
 and the steps left to make `pentagon_score()` usable from a normal `pip install`.
 
 ## What exists
 
 | Piece | Where | State |
 | --- | --- | --- |
-| Release weights | `pentagon/checkpoints/hf_release/` (`model.safetensors`, 346 MB; `config.json`; `README.md`) | Built from `pentagon_score_v2_3804.pt`; LoRA merged into the backbone. Not in git (checkpoints are ignored). |
+| Release weights | `pentagon/checkpoints/hf_release/` (`model.safetensors`, 346 MB; `config.json`; `README.md`) | Built from `pentagon_score_v3_4134.pt` (version 3.0); LoRA merged into the backbone. Not in git (checkpoints are ignored). |
 | Export script | `export_pentagon_release.py` (repo root) | Uncommitted. Rebuilds the release folder from a checkpoint. |
 | Model card | `pentagon/MODEL_CARD.md` | Uncommitted. Copied into the release folder as `README.md`. No licence line yet. |
 | `pentagon_score()` | `cat-cog`, `src/catcog/pentagon.py`, on local `main` (commit `a3cbce8`, also branch `pentagon-score`) | Committed locally, **not pushed**. Version set to 0.3.0, changelog says "Unreleased". |
@@ -47,7 +47,7 @@ Pick one:
    api = HfApi()
    api.create_repo("CatLLM/pentagon-score", repo_type="model", private=True)
    api.upload_folder(repo_id="CatLLM/pentagon-score", folder_path="pentagon/checkpoints/hf_release")
-   api.create_tag("CatLLM/pentagon-score", tag="v2.0")
+   api.create_tag("CatLLM/pentagon-score", tag="v3.0")
    ```
 
 2. **Test the download path**: `pentagon_score("./photos/")` with no `local_dir`, on a

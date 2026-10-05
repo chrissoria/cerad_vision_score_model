@@ -18,7 +18,7 @@ score is in-sample. Paths are specific to this machine.
 
     python score_cadas_pentagons.py
 """
-import os, re, shutil, sys
+import json, os, re, shutil, sys
 from concurrent.futures import ThreadPoolExecutor
 import pandas as pd
 from PIL import Image, ImageOps
@@ -84,7 +84,7 @@ out = pd.DataFrame({
     "machine_pent_score": m.score, "machine_pent_012": m.score_012, "machine_pent_criterion_a": m.criterion_a, "machine_pent_criterion_b": m.criterion_b,
     "machine_pent_pass_prob": m.pass_probability,
     "machine_pent_in_training": m.stem.isin(trained_on).astype(int),
-    "machine_pent_model": "PentagonScore v2.0",
+    "machine_pent_model": "PentagonScore v" + json.load(open(f"{RELEASE}/config.json"))["version"],
 })
 out.to_csv(f"{OUT}/machine_pent_scores_all.csv", index=False)
 res.to_csv(f"{OUT}/machine_pent_full_output.csv", index=False)
