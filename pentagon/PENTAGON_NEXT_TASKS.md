@@ -1,6 +1,6 @@
 # PentagonScore Next Tasks
 
-Updated: 2026-10-04 (v3 locked; scores merged into the CADAS pipeline). Task list written 2026-08-06; it
+Updated: 2026-10-05 (v3 locked; scores merged into the CADAS pipeline; improvement list from the report added). Task list written 2026-08-06; it
 supersedes the 2026-08-05 list, whose items are all complete (expanded holdout,
 targeted side-count examples, threshold sweep).
 
@@ -91,6 +91,76 @@ Open items, none of which needs more modeling to call this version done:
   (`pentagon/eval/qwen_zero_shot/`) are kept in case fine-tuning is tried later.
 
 The tasks below are the 2026-08-06 list with status notes; Tasks 1, 3 and 5 are done.
+
+## Improvement Tasks From The CADAS Report (2026-10-05)
+
+Written from the pentagon report (`CADAS/pentagon_report/machine_pent_report.qmd`) and a
+breakdown of the v3 scores against Ty's rescoring. v3 stays locked; these are for a future
+round. Everything is on the 0/1 score, with Ty's counted as 1 when he scored 2. "Unseen"
+means drawings v3 did not train on that Ty scored (834 Rep Dom, 892 Cuba).
+
+What the breakdown shows:
+
+| | Rep Dom | Cuba |
+| --- | ---: | ---: |
+| Same score as Ty | 0.91 | 0.83 |
+| Kappa with Ty | 0.76 | 0.61 |
+| Misses: Ty gave the point, machine did not | 0.12 | 0.14 |
+| False passes: Ty did not, machine did | 0.09 | 0.25 |
+| Ty's 1s (one criterion met) that the machine passes | 0.22 | 0.31 |
+| Ty's 0s that the machine passes | 0.02 | 0.10 |
+
+- **False passes are Ty's 1s.** 109 of the 127 unseen false passes are drawings Ty scored 1.
+- **Misses are one head, narrowly.** Of 106 unseen misses, the lowest head is
+  `5_sides_right` in 54 and `center_four` in 37; 57 fail on a single head, and in about
+  three quarters the lowest head is between 0.50 and 0.70.
+- **The threshold is not the lever.** Agreement with Ty is flat from 0.65 to 0.70 (0.863,
+  0.865) and lower on either side.
+
+### A. Rep Dom interviewer 2
+
+The machine's mean there is not low (0.34, Ty 0.31, interviewer 0.31, on 341 drawings).
+What is low is its kappa with Ty, 0.68, against 0.80 for the interviewer, who is the most
+accurate in Rep Dom. The machine misses 18% of the drawings Ty gave the point (19
+drawings; lowest head `5_sides_right` in 12) and passes 29 he did not (24 of them his 1s).
+Its miss rate was 0.10 in 2023 and 0.23 in 2024.
+
+- [ ] Pull the 19 misses and 29 false passes into a blind sheet and label them.
+- [ ] Look at the 2024 misses for a common cause: a different form, camera, or framing.
+- [ ] Check interviewer 5 the same way: miss rate 0.29 on 103 drawings, the highest.
+
+### B. Cuba false passes
+
+Cuba's false-pass rate is nearly three times Rep Dom's and explains most of the gap
+between the countries. Worst clusters: 11 (0.43, kappa 0.43), 4 (0.30), and 7 (0.50 on few
+drawings). Cluster 9 is the reverse, missing 0.44 of Ty's passes, on 22 drawings.
+
+- [ ] Label a blind batch of Cuba drawings Ty scored 1 that the machine passes, weighted
+      to clusters 4, 7 and 11.
+- [ ] Label the cluster 9 misses.
+- [ ] In clusters 7 and 11 the interviewers also disagree with Ty (kappa 0.16 and 0.07),
+      so check whether those photos differ (form, lighting, crop) before blaming the model.
+
+### C. One-criterion drawings
+
+The model separates the poles well and the middle badly, as in every earlier test.
+
+- [ ] Mine Ty's 1s from the mining half only, split by which criterion fails, so both
+      side-count heads and `center_four` get negatives.
+- [ ] `5_sides_right` is the head behind half the misses: add right-shape positives the
+      model scores between 0.50 and 0.70.
+
+### D. Input changes (already listed above, still the best bet)
+
+- [ ] Stop cutting to the central square; use a larger picture.
+- [ ] Crop to the drawing before scoring.
+- [ ] Contrast or brightness normalisation, for faint pencil.
+
+### E. Housekeeping before any retrain
+
+- [ ] Set aside a fresh test set first. The locked 918 have compared three checkpoints.
+- [ ] Ty's newer sheets in Downloads add 48 Rep Dom and 81 Cuba scores; bring them in.
+- [ ] If a retrain happens for any of the above, fold the 48 holdout drawings in then.
 
 ## Task 1: Finish The `drawing_present` Gate
 
