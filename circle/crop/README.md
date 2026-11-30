@@ -1,0 +1,228 @@
+# Circle scoring: crop, then score
+
+Scores the CERAD circle drawing (CADAS items 72.1 copy and 79.1 recall) from the photo, on the 0–2 scale: 0 = no
+circle, +1 closed, +1 circular. Built 2026-11-28/29 (Chris / Claude). In the CADAS Stata pipeline since 2026-11-30 as
+`machine_circ_72_1_012` / `machine_circ_79_1_012` (decision 14).
+
+**LOCKED 2026-11-30 (Chris).** Both models are final and set read-only; any change is a new version with its own
+held-out evaluation and fresh check, never an overwrite.
+
+| model | file | sha256 |
+|---|---|---|
+| CircleCrop | `checkpoints/circlecrop.pt` | `bdb49c701f44ea8a90e2b9744d2ce99e8b5465a80d0cb42bb4bb6f70b63385b7` |
+| CircleScore-crop (final scorer, Chris's 274 labels) | `ckpt_circlescore_crop/final_model.pt` | `bf669321140c17e21c5aa5e599af3282bbbdc55f08a9f8b6d1095a53846877ca` |
+
+Final outputs: `cadas_crop/scores.csv`. Because the checkpoints are read-only, a retrain cannot overwrite them; it
+must write new files.
+
+## How it works: two steps
+
+    photo ──► 1. CircleCrop (detector) ──► crop of the drawn circle ──► 2. CircleScore-crop (scorer) ──► 0–2 score
+                       │
+                       └── no drawn circle found ──► score 0 (the scorer is not run)
+
+1. **CircleCrop** (`crop_circle.py`, `checkpoints/circlecrop.pt`): finds the participant's hand-drawn circle and cuts
+   it out with a margin of half the circle's size on each side (pad 0.5). It knows two classes, `drawn_circle` (the
+   target) and `printed_circle` (the bold printed reference on DR/PR pages), so it never crops the reference; if
+   the reference falls inside a crop it is painted white. On Cuba's whole-sheet photos it picks the circle out of
+   the four figures. It runs on the CPU.
+2. **CircleScore-crop** (`ckpt_circlescore_crop/final_model.pt`): the CircleScore model (DINOv2 ViT-B/14 + LoRA,
+   LP-FT recipe, `dinov2_multihead_classifier.py`) retrained on crops of Chris's 274 labelled photos. Three heads:
+   presence (circle / no_circle / no_drawing), closure, circularity.
+
+Run everything (resumable; reads `cog_merged.dta` for DR, PR and Cuba, photos from the Drive mount):
+
+    python circle/crop/score_cadas_crop.py run       # crop + score every photo -> cadas_crop/raw.csv, cadas_crop/crops/
+    python circle/crop/score_cadas_crop.py build     # merge with CADAS ids, flags -> cadas_crop/scores.csv
+    python circle/crop/score_cadas_crop.py report    # agreement with Ty -> cadas_crop/agreement.csv
+
+Output `cadas_crop/scores.csv`: one row per participant × item (8,774 rows; 6,329 photos scored). Columns:
+`country, item, pid, manual_012` (Ty's cs_72_1/cs_79_1), `photo_field, stem, cropped, crop_score`, the three heads'
+probabilities and predictions, `machine_012`, the flags `in_scorer_labels` (one of Chris's training photos),
+`in_cropper_set` (CircleCrop annotation set), `in_claude_labels` (labelled by Claude, decision 10), and
+`machine_circ_model` (model name and date).
+
+## How accurate it is
+
+**Against Chris** (68 of his labelled photos neither model saw in training; two training seeds; test models used
+the final recipe without those 68):
+
+| | exact | within one | weighted kappa |
+|---|---|---|---|
+| model vs Chris | 84.6% | 98.5% | 0.82 |
+
+Clear 0s and 2s are almost always right (seed 42: 0 in 22/23, 2 in 27/30). The weak spot is Chris's 1s (9/15): five of the
+misses are scored 2, i.e. borderline ovals Chris calls not circular.
+
+**Three ways, same photos** (the 48 of those 68 that Ty also scored):
+
+| | exact | within one | weighted kappa |
+|---|---|---|---|
+| Chris vs Ty | 65% | 96% | 0.48 |
+| model vs Ty | 58–60% | 96% | 0.40–0.43 |
+
+On all 191 photos both Chris and Ty scored, they agree 62% (Cuba 72%, DR 55%), and Ty is the stricter rater:
+
+| Chris \ Ty | 0 | 1 | 2 |
+|---|---|---|---|
+| 0 | 14 | 4 | 1 |
+| 1 | 16 | 27 | 11 |
+| 2 | 8 | 33 | 77 |
+
+**Against Ty on all of CADAS** (photos never labelled or annotated; `score_cadas_crop.py report`):
+
+| | copy 72.1 | recall 79.1 | within one |
+|---|---|---|---|
+| Cuba (whole sheets, first time scored) | 81.3% | 82.2% | 94–95% |
+| DR | 58.0% | 65.9% | ~98% |
+| PR | 75.2% | 77.1% | 96–99% |
+
+On the same DR/PR photos the old whole-photo CircleScore v2.0 got 57–74%. The model follows Chris's standard, so
+its gap with Ty is mostly the Chris–Ty gap (decision 9). Small samples: treat the held-out numbers as ±5–8 points.
+
+## Decisions
+
+Each line: what was decided, why, and where it lives.
+
+1. **Two steps, crop then score.** CircleScore v2.0 agreed with Ty only 57–74% on CADAS photos, because many photos
+   hold more than the participant's circle (printed reference, whole sheets with four figures, hands, clipboards).
+   Head-to-head (same recipe, same 206 training photos, 68 held out): whole photo 80.9% exact vs Chris, crop then
+   score 85.3%; no-circle photos scored 0: 21/22 vs 22/22. A 3-photo difference, so suggestive, but cropping costs
+   nothing and is the only way to score Cuba's whole sheets. (Step B section below, `crop_vs_whole.py`.)
+2. **Detector = torchvision Faster R-CNN** (MobileNetV3-Large FPN, COCO weights), not YOLO as first planned: it needs
+   nothing extra installed. **CPU only**: on Apple MPS torchvision detection gives NaN losses.
+3. **Boxes bootstrapped, then checked by eye.** OWLv2 zero-shot proposed candidate boxes; every one of the 474 images
+   was checked on overlay sheets, unclear ones on gridded close-ups (`decisions_pass1.txt`, `build_boxes.py`).
+   Annotation set = all of Chris's labelled circle images + 200 full-sheet photos (Cuba `_4`, DR/PR participants
+   with no circle photo). Chris's old test split is not a holdout (55 of its 57 images are also in train), so a new
+   stratified holdout was drawn (134 images).
+4. **The printed reference circle is its own class** and is painted white inside crops, so neither model can
+   mistake it for the participant's circle. Result: reference cropped 0 times (held out and 192 fresh photos).
+5. **Checkpoint epoch 12, threshold 0.5.** Chosen on the held-out set, so those numbers are slightly optimistic;
+   the 192 fresh photos used for nothing else are the independent test: 184/187 circles cropped correctly, 0 wrong
+   crops.
+6. **No contrast enhancement.** More contrast made the cropper worse (drawn circles found 84 → 83 mild stretch, 81
+   CLAHE clip 2, 80 CLAHE clip 4; reference cropped 0 → 1–2). Line darkness is how it tells the bold printed
+   reference from a thin pen line. Faint drawings, if they become a problem, need more faint training boxes, not
+   altered photos.
+7. **No crop → score 0.** A photo where the cropper finds no drawn circle is scored 0 without running the scorer.
+   Misses track drawing quality (Chris's point): of the 3 fresh-photo misses, 2 are drawings that would score low
+   anyway (a tiny '0', an irregular blob; the third is cut off by the photo edge). 85 of 5,634 photos Ty scored 1
+   or 2 got no crop (1.5%).
+8. **Scorer retrained on crops at pad 0.5, on all of Chris's 274 labels.** The scorer sees crops exactly as the
+   cropper makes them. `SCORE_PAD = 2.0` in `crop_circle.py` is only for feeding the old whole-page v2.0 model and
+   is not used by the final pipeline.
+9. **Chris's labels are the standard, not Ty's.** The model is trained on Chris's labels only. Chris and Ty
+   disagree mostly on circularity (Chris 2 / Ty 1 in 33 of 191 shared photos), and that disagreement caps
+   agreement with Ty. Open question: train to Ty's standard, or between the two? Retraining is quick once decided.
+10. **Claude's extra labels are kept but not trained on.** Claude labelled 236 crops by eye (`active_labels.py`,
+    `active/my_labels.csv`), picked by model uncertainty (120), predictions 2 points from Ty (60) and at random
+    (60). At Chris's request every row is flagged `labeled_by="Claude"` with `labeled_on` and `why_picked`, and
+    `scores.csv` flags those photos in `in_claude_labels`. Adding them to Chris's labels scored worse on Chris's
+    held-out photos (80.9% vs 84.6%, two seeds each; `claude_labels_test.py`), so the final model uses Chris's only.
+11. **Circularity line = Chris's actual (lenient) line, not "the stricter rule".** Chris asked Claude to use his
+    stricter rule, after a first 40-crop blind check suggested he was stricter. Two further blind checks showed the
+    opposite: Chris calls about 3 in 4 closed circles circular, ovals and notches included. Labelling strictly,
+    Claude matched him 37.5%; with a lenient line, 88% (not circular only if clearly elongated, about 1.3:1 or more,
+    teardrop/pointed, or angular/jagged/square-like). Closure: ends meet (a tail or overlap is fine) = closed; a
+    visible gap = not closed (121/121). Claude's strict first pass is kept in `active/my_labels_strict_v1.txt`,
+    not used. Chris can override.
+12. **Which photo to score.** `c_<item>_1_pic` if the file exists; otherwise `c_<item>_4_pic`, but only for Cuba
+    (whole sheet, both items) and DR/PR recall (one page with the four figures). The DR/PR copy `_4` photo is the
+    cube page alone, never a circle (scoring it gave 14.9% exact), so those participants have no circle photo.
+13. **Photos come from the Drive mount; stalls go through rclone, never by restarting Drive.** The mount stalled
+    mid-read on some Cuba photos (process at 0% CPU). Fix: stop our own process, fetch the missing files with
+    `rclone copy "cadas-drive:Cuba/All_Image_Files" ~/cadas_sync_staging/circle_cu --drive-root-folder-id
+    1W2cJLOLxbqzOAwJhLhGSqwAfzOjg0nTo --files-from <list>`, resume (`API_STAGED` in `score_cadas_crop.py`).
+    Coverage was checked against the Drive API: every usable photo is scored. PR has about 766 photo names with no
+    file on Drive at all (never uploaded).
+14. **In the CADAS Stata pipeline** as `machine_circ_72_1_012` / `machine_circ_79_1_012`, mirroring `machine_pent_score`
+    (does not feed cs_72_1/cs_79_1 or any total). Wired into the CADAS Stata pipeline 2026-11-30: `export_stata_scores.py` writes one row per pid to
+    `CADAS/Data/{DR,CUBA,PR}_in/machine_{pent,circ}_score_{DR,CU,PR}.csv`; `Read/Cog_Scoring_Read.do` merges them by pid
+    for all three countries (comparison columns, supplement only, dropped from the public release). A pid whose
+    duplicate records hold photos that score differently is left missing. Rules: `CADAS/docs/machine_pent_score.md`.
+
+## Open items
+
+- Whose circularity standard to train to (decision 9).
+- Where the model and Ty differ by 2 points, Claude's eye sided with Ty in only 2 of 60; many are Cuba copy sheets
+  Ty scored 0 with a clear circle drawn. Worth asking Ty how 0 was entered there.
+- Pipeline wiring (decision 14).
+- Step C: the same crop-then-score setup for pentagons (PentagonScore still scores the whole photo).
+- Disk: `~/cadas_sync_staging/circle_cu` (3.6 GB) and the four test models in `claude_test/` can be removed once no
+  longer needed.
+
+---
+
+# Details
+
+## CircleCrop data
+- `images.csv` — 474 images: every image in `circle/train_data.csv` + `test_data.csv` (Chris's labels;
+  note 55 of the 57 test images are also in train, so the old test split is not a holdout) + 200 full-sheet
+  photos (Cuba copy/recall `c_72_4_pic`/`c_79_4_pic`, DR/PR participants with no circle photo). Staged
+  upright (EXIF), long side 1280 (`make_candidates.py`).
+- `boxes.csv` — 320 drawn + 124 printed circle boxes. Candidates from OWLv2 zero-shot; every image checked by
+  eye on overlay sheets, the unclear ones on gridded close-ups (`decisions_pass1.txt` -> `build_boxes.py`).
+- Held out: 134 images (25% of the labelled images, 1/3 of the full-sheet sample, stratified), never trained on.
+
+## CircleCrop results (checkpoint `checkpoints/circlecrop.pt`, epoch 12, threshold 0.5)
+Held out (134): drawn circle found 84/86 (97.7%, IoU >= 0.5, mean IoU 0.91); printed reference picked 0;
+false crop on images with no drawn circle 0/48. Labelled set 45/46, full-sheet 39/40; CU 50/51, DR 31/32, PR 3/3.
+The checkpoint was chosen on the held-out set, so these are slightly optimistic -> the production check below
+is the independent test.
+
+Production check (`production_check.py`, 192 fresh CADAS photos never annotated: 48 each DR circle, PR circle,
+Cuba copy sheet, Cuba recall sheet): 184 crops, **every one verified correct by eye**; 8 no-crops = 5 with no
+circle to crop + 3 misses (a tiny '0', an irregular blob, a circle cut off by the photo edge). See `review.csv`.
+Unbiased estimate: drawn circle cropped correctly in 184 of 187 photos that had one (98.4%), 0 wrong crops, 0
+crops on the 5 photos with no circle.
+
+Misses vs drawing quality (Chris's point): the labelled held-out miss is not_closed/not_circular
+(base rate 35%); 2 of the 3 production misses are drawings that would score low anyway.
+
+Misses, looked at closely (`eval/misses_zoom.jpg`):
+- 1681306263297 (CU, Chris: circle / not_closed): the only shape near the circle's spot is four-sided; no
+  recognisable circle on the page -> no crop is defensible (participant failure, as Chris predicted).
+- 1697751750845 (DR, two pages in one photo): the participant drew two rounded attempts; the cropper took the
+  lower one, the verified box is the upper arch. Both are attempts at the circle.
+
+## Feeding crops to the old whole-page CircleScore v2.0 (superseded by decision 8)
+CircleScore v2.0 was trained on whole pages, so how much page the crop keeps matters (held-out labelled circles,
+n=45, vs Chris's 0-2 label): pad 0.15 -> 27% exact; 0.5 -> 27%; 1.0 -> 53%; **2.0 -> 71% exact, 100% within one**;
+3.0 / 4.0 -> 67%. That is why `SCORE_PAD = 2.0` exists. These 45 images were in v2.0's own training set as whole
+photos, so this showed the crop keeps what the scorer needs, not real accuracy; it led to retraining on crops.
+
+## Step B check: scoring the crops vs scoring the whole photo (`crop_vs_whole.py`, stepB/)
+Two CircleScore models, same DINOv2 LP-FT recipe and seed, trained on the same 206 labelled images (CircleCrop's
+training split): one on circle crops (pad 0.5), one on whole photos. Tested on the 68 held-out labelled images
+neither saw; the crop model gets the real pipeline (CircleCrop output; no crop -> 0).
+
+| | exact 0-2 vs Chris | within one | circles only, exact | no-circle images scored 0 |
+|---|---|---|---|---|
+| whole photo | 80.9% (55/68) | 97.1% | 73.9% (34/46) | 21/22 |
+| **crop pipeline** | **85.3% (58/68)** | **98.5%** | **78.3% (36/46)** | **22/22** |
+
+Small sample (a 3-image difference), but cropping costs nothing and helps a little. The 10 crop-model
+disagreements (stepB/crop_model_errors.jpg): 9 crops are the drawn circle, and the errors are circular/not_circular
+judgement calls (and one double loop); the 10th is the Cuba page with no recognisable circle. None is a cropping error.
+The production scorer is `ckpt_circlescore_crop/final_model.pt`, the same recipe retrained on all 274 labels.
+
+## Claude's labelling and the circularity calibration
+- `calib/`: blind contact sheets of Chris's labelled crops (`blind_key.csv`, `blind2_key.csv`, `blind3_key.csv`)
+  used to calibrate Claude's eye before labelling (decision 11).
+- `active/pick.csv` (what was picked and why), `active/sheet_NN.jpg` (numbered contact sheets, shuffled so the
+  label is blind to the reason and the prediction), `active/my_labels.txt` (codes: C2 closed+circular, C1
+  closed+not circular, O1 open+circular, O0 open+not circular, N no circle, D no drawing, X skipped),
+  `active/lenient_flips.txt` (59 labels changed from the strict to the lenient pass).
+  Final 236 labels: circle 232, no_circle 3, no_drawing 1.
+- `claude_test/`: the test of decision 10 (labels_chris.csv 206, labels_chris_claude.csv 442; models chris_s42 0.853,
+  chris_s7 0.838, chris_claude_s42 0.824, chris_claude_s7 0.794 exact on the 68 held out).
+
+## Use
+    python circle/crop/crop_circle.py IMAGE_OR_DIR OUT_DIR       # crops + crops.csv
+    python circle/crop/train_detector.py --epochs 20              # CPU (MPS gives NaN in torchvision detection)
+    python circle/crop/evaluate.py                                # held-out metrics + eval/sheet_NN.jpg
+    python circle/crop/production_check.py                        # fresh-photo contact sheets
+    python circle/crop/score_cadas_crop.py run | build | report   # full CADAS scoring (top of this file)
+    python circle/crop/active_labels.py select | apply            # Claude's labelling
+    python circle/crop/claude_labels_test.py prepare | train <chris|chris_claude> <seed> | eval

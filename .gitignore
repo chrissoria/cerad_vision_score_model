@@ -54,3 +54,19 @@ pentagon/sheet_twos_*.xlsx
 pentagon/sheet_zeros_cu_v1_images/
 pentagon/sheet_zeros_*.xlsx
 pentagon/sheet_zeros_cu_v2_images/
+
+# Crop-then-score work folders: commit code and docs only. Everything else in them
+# (staged photos, crops, contact sheets, review/score CSVs with participant IDs,
+# checkpoints) stays local -- see "Where things live" in README.md.
+circle/crop/**
+!circle/crop/**/
+!circle/crop/**/*.py
+!circle/crop/**/*.md
+pentagon/crop/**
+!pentagon/crop/**/
+!pentagon/crop/**/*.py
+!pentagon/crop/**/*.md
+circle/eval/
+
+# Run logs
+*.log

@@ -4,6 +4,10 @@ Multi-label classifier for CERAD circle drawings. Part of the PraxisNet model fa
 
 **Current Release:** v2.0
 
+> **For CADAS photos use the two-step pipeline in [crop/](./crop/README.md)** (2026-11-29): CircleCrop finds and crops
+> the drawn circle, then CircleScore retrained on crops scores it (84.6% exact vs Chris on held-out photos; whole
+> photos 80.9%). That README lists every decision made.
+
 ## What This Does
 
 Classifies circle drawings along three dimensions:

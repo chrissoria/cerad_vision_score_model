@@ -5,14 +5,29 @@ A multi-label image classification model family for scoring CERAD (Consortium to
 ## What This Does
 
 The CERAD constructional praxis test asks participants to copy four geometric figures:
-- **Circle** - [CircleScore v2.0](./circle/README.md) ✓
+- **Circle** - [CircleScore v2.0](./circle/README.md) ✓; for CADAS photos, crop then score: [CircleCrop + CircleScore-crop](./circle/crop/README.md) ✓
 - **Diamond** - (future)
 - **Overlapping Rectangles** - (future)
 - **Cube** - [CubeScore v1.0](./cube/README.md) ✓
 
-An experimental non-CERAD starter is also available for an **overlapping pentagons copy task**: [PentagonScore starter](./pentagon/README.md).
+An experimental non-CERAD starter is also available for an **overlapping pentagons copy task**: [PentagonScore starter](./pentagon/README.md); for CADAS photos, crop then score: [PentagonCrop + PentagonScore-crop](./pentagon/crop/README.md).
 
 This project classifies photographs of these drawings, handling real-world conditions (varied lighting, backgrounds, hands in frame, multiple objects, etc.).
+
+## Where things live
+
+This repository holds the code and documentation only. Everything large or tied to participants stays out of git:
+
+| what | where |
+|---|---|
+| working copy (code + all local data below) | `~/Documents/Important_Docs/cerad_scoring_model` on Chris's Mac (moved 2026-11-30 from `~/Documents/Research/`, out of Google Drive backup) |
+| locked crop-then-score models (circle + pentagon croppers and scorers) | private Hugging Face repo `chrissoria/cadas-drawing-crop-models` (with sha256 sums and the paths to restore them to) |
+| other checkpoints (`**/checkpoints/`, `ckpt_*`, `stepB/`) | local only |
+| staged photos, crops, contact sheets, review files, score CSVs (`*/crop/images`, `cadas_crop/`, `eval/`, `production*/`, `mine/`) | local only; they contain participant photos and IDs, so they are never committed |
+| source photos | Google Drive, `CADAS data upload/<country>/All_Image_Files`; photos the Drive mount stalls on are fetched with rclone into `~/cadas_sync_staging/` |
+| scores used by the CADAS Stata pipeline | `export_stata_scores.py` writes `CADAS/Data/{DR,CUBA,PR}_in/machine_{pent,circ}_score_*.csv` |
+
+Everything in the local-only rows can be rebuilt from the code, the photos and the locked models.
 
 ## CERAD Scoring
 
@@ -208,6 +223,8 @@ Use an object detection model (e.g., YOLOv11) as a pre-processor to:
 - Provide more consistent input to the classifier
 
 This would add complexity (two-stage pipeline) but could improve accuracy on highly variable real-world images where drawings are small or partially obscured.
+
+**Done for the circle (2026-11-29):** [circle/crop](./circle/crop/README.md) — a Faster R-CNN cropper ahead of the scorer. **Pentagons too:** [pentagon/crop](./pentagon/crop/README.md); the shared steps are in [CROP_METHOD.md](./CROP_METHOD.md).
 
 ## References
 
