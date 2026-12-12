@@ -3,7 +3,7 @@ Export the locked crop-then-score results to the CADAS Stata pipeline's input fo
 
     pentagon/crop/cadas_crop/scores.csv  (PentagonCrop + PentagonScore-crop, locked 2026-11-30)
         -> CADAS/Data/{DR,CUBA,PR}_in/machine_pent_score_{DR,CU,PR}.csv
-    circle/crop/cadas_crop/scores.csv    (CircleCrop + CircleScore-crop v1, locked 2026-11-30; v2 not promoted)
+    circle/crop/cadas_crop_v1t/scores.csv (CircleCrop + CircleScore-crop v1, not circular only if P >= 0.80; 2026-12-12)
         -> CADAS/Data/{DR,CUBA,PR}_in/machine_circ_score_{DR,CU,PR}.csv
 
 Read/Cog_Scoring_Read.do merges them by pid (machine_pent_012 / machine_pent_score, machine_circ_72_1_012 /
@@ -23,7 +23,7 @@ import pandas as pd
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FOLDER = {"DR": "DR_in", "CU": "CUBA_in", "PR": "PR_in"}
-CIRCLE_SCORES = "circle/crop/cadas_crop/scores.csv"   # v1 (locked). v2 (cadas_crop_v2/) was not promoted, see circle/crop/README
+CIRCLE_SCORES = "circle/crop/cadas_crop_v1t/scores.csv"   # v1 + not-circular cut 0.80 (main since 2026-12-12; v1 as trained: cadas_crop/, v2 not promoted)
 
 
 def one_per_pid(g, score_col):

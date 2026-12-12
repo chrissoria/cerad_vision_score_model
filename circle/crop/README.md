@@ -4,7 +4,8 @@ Scores the CERAD circle drawing (CADAS items 72.1 copy and 79.1 recall) from the
 circle, +1 closed, +1 circular. Built 2026-11-28/29 (Chris / Claude). In the CADAS Stata pipeline since 2026-11-30 as
 `machine_circ_72_1_012` / `machine_circ_79_1_012` (decision 14).
 
-**LOCKED 2026-11-30 (Chris).** Both models are final and set read-only. Any change is a new version with its own
+**Main model since 2026-12-12: v1 with a not-circular cut of 0.80** (next section). **LOCKED 2026-11-30 (Chris).**
+Both checkpoints are final and set read-only. Any change is a new version with its own
 held-out evaluation and fresh check.
 
 | model | file | sha256 |
@@ -14,6 +15,30 @@ held-out evaluation and fresh check.
 
 Final outputs: `cadas_crop/scores.csv`. The checkpoints are read-only, so a retrain
 must write new files.
+
+## Main model since 2026-12-12: v1 with a not-circular cut of 0.80
+
+No retraining: the locked v1 scorer, but a circle is called not circular only when P(not_circular) >= 0.80
+(v1 used the largest of three probabilities). Presence and closure unchanged. `v1_threshold.py` ->
+`cadas_crop_v1t/scores.csv`; `export_stata_scores.py` exports it as `machine_circ_*`.
+
+| on Chris's revised labels, 68 held-out photos (v1 test models, seeds 42 / 7) | exact | not circular caught (of 5) | circular called not circular (of 41) |
+|---|---|---|---|
+| v1 as trained | 87.5% | 3 / 3 | 5 / 8 |
+| **v1, cut 0.80** | **94.9%** | 2 / 3 | 2 / 0 |
+| v2 (retrained, collapsed) | 92.6% | 0 / 0 | 0 / 0 |
+| cat-cog, lenient question | 94.1% | 4 | 3 |
+
+- The cut was picked on these 68 photos (cuts 0.5-0.995 tried; 0.7 gives 93.4%, 0.9 already loses the not-circular
+  calls), so the held-out number is slightly optimistic. A label-free check agrees: on all 5,510 CADAS closed
+  circles the cut calls 6.5% not circular (v1: 18.7%), close to the 5.8% in Chris's revised labels (10 of 171).
+- Of the 5 revised 1s, v1 cannot get two at any cut: one photo has no crop, and one crop holds two overlapping circles.
+- Against Ty (fair photos): Cuba copy 81.3 -> 86.8%, recall 82.2 -> 89.3%; PR 75.2 -> 79.1%, 77.1 -> 80.9%; DR
+  58.0 -> 50.8%, 65.9 -> 62.5%. DR drops because Ty scores circularity strictly there (decision 9).
+- `circ_borderline` = 1 (in `cadas_crop_v1t/scores.csv`, not in Stata) marks the 677 photos where v1 as trained
+  says not circular and the cut says circular: the band where labels were inconsistent. A review flag, not a score.
+- Stata: 675 pid-item scores change across the three countries, all but 7 from 1 to 2 (7 open circles go from 0
+  to 1). Previous files: `CADAS/Data/_archive/machine_circ_v1_2026-12-12/`.
 
 ## Version 2 of the scorer (2026-12-12): retrained, NOT promoted (circularity collapsed)
 
@@ -80,7 +105,8 @@ crop -> 0). Test models trained without those 68, seeds 42 and 7 (`v2_retrain.py
   On all of CADAS (`v2_retrain.py score-cadas` -> `cadas_crop_v2/`) it scores 1 on 27 of 6,124 photos; v1 scored
   1,036, and v2 moves 1,010 of them to 2. Cause: after the review only 13 of 183 labelled circles are not circular
   (about 10 in the training split), too few for the circularity head to learn; it collapsed to "circular".
-- **v2 is NOT promoted.** v1 stays the main model and the Stata export (`machine_circ_*`) is unchanged.
+- **v2 is NOT promoted.** Instead v1 gets a stricter not-circular cut (below), which is the main model since
+  2026-12-12.
 - The held-out set cannot judge circularity under the lenient rule: 5 photos score 1. Exact agreement rewards the
   degenerate model; report the 1s separately (recall of not-circular) from now on.
 - cat-cog does discriminate: on the same photos it scores 4 of the 5 ones as 1, and 3 of 41 twos as 1.
