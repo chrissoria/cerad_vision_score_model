@@ -15,7 +15,7 @@ held-out evaluation and fresh check.
 Final outputs: `cadas_crop/scores.csv`. The checkpoints are read-only, so a retrain
 must write new files.
 
-## Version 2 of the scorer (in progress, started 2026-12-12): why it is being retrained
+## Version 2 of the scorer (2026-12-12): retrained, NOT promoted (circularity collapsed)
 
 **What changes.** Only CircleScore-crop (the scorer) is retrained, on Chris's labels revised under one written
 circularity rule. CircleCrop is unchanged. The locked v1 files above stay as they are; v2 writes to
@@ -72,14 +72,22 @@ crop -> 0). Test models trained without those 68, seeds 42 and 7 (`v2_retrain.py
 | model | vs Chris's old labels | vs revised labels | within one (revised) |
 |---|---|---|---|
 | v1 recipe, old labels (seed 42 / 7, mean) | 85.3 / 83.8, **84.6%** | 83.8 / 88.2, **86.0%** | 100% |
-| v2, revised labels (seed 42 / 7, mean) | 76.5 / 76.5, 76.5% | 92.6 / 92.6, **92.6%** | 100% |
+| v2, revised labels (seed 42 / 7, mean) | 76.5 / 76.5, 76.5% | 92.6 / 92.6, 92.6% (= always-circular baseline) | 100% |
 | cat-cog, lenient question (`claude-sonnet-5-5`, one run) | 82.4% | **94.1%** | 100% |
 
-- v2 beats v1 by 6.6 points on the revised labels, and both seeds agree exactly (92.6%), so the gain is not seed
-  luck. It loses to v1 on the old labels, as it should: it has learned the other line.
-- On the revised labels the API-model scorer in cat-cog matches the trained scorer (94.1% vs 92.6% = one photo of 68).
-  On all 274 labelled photos (verified crops) cat-cog is 90.1% vs revised labels (80.3% vs old).
-- Remaining v2 misses on the revised labels are 1-point misses (within one 100%).
+- **v2 is degenerate: it never scores 1.** On the held-out photos it gives every closed circle 2 (0 of 68 scored 1;
+  the 5 photos whose revised score is 1 get 2 or 0). 92.6% is exactly the "every closed circle is circular" baseline.
+  On all of CADAS (`v2_retrain.py score-cadas` -> `cadas_crop_v2/`) it scores 1 on 27 of 6,124 photos; v1 scored
+  1,036, and v2 moves 1,010 of them to 2. Cause: after the review only 13 of 183 labelled circles are not circular
+  (about 10 in the training split), too few for the circularity head to learn; it collapsed to "circular".
+- **v2 is NOT promoted.** v1 stays the main model and the Stata export (`machine_circ_*`) is unchanged.
+- The held-out set cannot judge circularity under the lenient rule: 5 photos score 1. Exact agreement rewards the
+  degenerate model; report the 1s separately (recall of not-circular) from now on.
+- cat-cog does discriminate: on the same photos it scores 4 of the 5 ones as 1, and 3 of 41 twos as 1.
+- Next: more not-circular examples under the lenient rule. They are rare (about 6% of closed circles), so find
+  candidates on purpose (v1's not-circular calls, Ty's 1s, cat-cog's not-circular calls, triage review cases) and have
+  Chris label them; then retrain with the not-circular class weighted, and judge on not-circular recall as well as
+  exact agreement.
 - Small sample: treat the held-out numbers as ±5–8 points, as for v1.
 
 ## How it works: two steps
