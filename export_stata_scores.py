@@ -3,7 +3,8 @@ Export the locked crop-then-score results to the CADAS Stata pipeline's input fo
 
     pentagon/crop/cadas_crop/scores.csv  (PentagonCrop + PentagonScore-crop, locked 2026-11-30)
         -> CADAS/Data/{DR,CUBA,PR}_in/machine_pent_score_{DR,CU,PR}.csv
-    circle/crop/cadas_crop/scores.csv    (CircleCrop + CircleScore-crop)
+    circle/crop/cadas_crop_v2/scores.csv (CircleCrop + CircleScore-crop v2, lenient circularity labels, 2026-12-12;
+                                          v1 = circle/crop/cadas_crop/scores.csv, locked 2026-11-30)
         -> CADAS/Data/{DR,CUBA,PR}_in/machine_circ_score_{DR,CU,PR}.csv
 
 Read/Cog_Scoring_Read.do merges them by pid (machine_pent_012 / machine_pent_score, machine_circ_72_1_012 /
@@ -16,13 +17,14 @@ A photo where the cropper found no drawing scores 0 (`machine_pent_cropped` = 0,
 probabilities).  Pids with no scored photo are left out (the merge gives them missing).  `*_in_training` = 1 if the photo was used to
 train the scorer or the cropper (its score is optimistic; leave it out of accuracy comparisons).
 
-    python export_stata_scores.py [--cadas ~/Documents/CADAS/Data]
+    python export_stata_scores.py [--cadas ~/Documents/CADAS/Data] [--only pentagon|circle]
 """
 import os, argparse
 import pandas as pd
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FOLDER = {"DR": "DR_in", "CU": "CUBA_in", "PR": "PR_in"}
+CIRCLE_SCORES = "circle/crop/cadas_crop_v2/scores.csv"   # main circle model since 2026-12-12 (v1: circle/crop/cadas_crop/)
 
 
 def one_per_pid(g, score_col):
@@ -71,7 +73,7 @@ def pentagons(out):
 
 
 def circles(out):
-    d = pd.read_csv(f"{HERE}/circle/crop/cadas_crop/scores.csv", dtype={"pid": str, "stem": str})
+    d = pd.read_csv(f"{HERE}/{CIRCLE_SCORES}", dtype={"pid": str, "stem": str})
     d = d.dropna(subset=["pid"])
     model = d.machine_circ_model.dropna().iloc[0]
     for country, g0 in d.groupby("country"):
@@ -106,6 +108,7 @@ def circles(out):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--cadas", default=os.path.expanduser("~/Documents/CADAS/Data"))
+    ap.add_argument("--only", choices=["pentagon", "circle"])
     a = ap.parse_args()
-    pentagons(a.cadas)
-    circles(a.cadas)
+    if a.only != "circle": pentagons(a.cadas)
+    if a.only != "pentagon": circles(a.cadas)

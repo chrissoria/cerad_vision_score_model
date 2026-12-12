@@ -65,6 +65,23 @@ labels report: v1 (locked), v2, and cat-cog with the lenient question, so the mo
 wins, re-score the 6,329 CADAS photos and re-export `machine_circ_*` to Stata only after Chris approves (that changes
 the pipeline). Expect every benchmark to shift, including v1's 84.6%, because the answer key changes.
 
+**Held-out results (2026-12-12).** The 68 held-out photos through the real pipeline (CircleCrop pad 0.5 -> scorer; no
+crop -> 0). Test models trained without those 68, seeds 42 and 7 (`v2_retrain.py eval` -> `v2/heldout_metrics.csv`,
+`v2/heldout_predictions.csv`):
+
+| model | vs Chris's old labels | vs revised labels | within one (revised) |
+|---|---|---|---|
+| v1 recipe, old labels (seed 42 / 7, mean) | 85.3 / 83.8, **84.6%** | 83.8 / 88.2, **86.0%** | 100% |
+| v2, revised labels (seed 42 / 7, mean) | 76.5 / 76.5, 76.5% | 92.6 / 92.6, **92.6%** | 100% |
+| cat-cog, lenient question (`claude-sonnet-5-5`, one run) | 82.4% | **94.1%** | 100% |
+
+- v2 beats v1 by 6.6 points on the revised labels, and both seeds agree exactly (92.6%), so the gain is not seed
+  luck. It loses to v1 on the old labels, as it should: it has learned the other line.
+- On the revised labels the API-model scorer in cat-cog matches the trained scorer (94.1% vs 92.6% = one photo of 68).
+  On all 274 labelled photos (verified crops) cat-cog is 90.1% vs revised labels (80.3% vs old).
+- Remaining v2 misses on the revised labels are 1-point misses (within one 100%).
+- Small sample: treat the held-out numbers as ±5–8 points, as for v1.
+
 ## How it works: two steps
 
     photo ──► 1. CircleCrop (detector) ──► crop of the drawn circle ──► 2. CircleScore-crop (scorer) ──► 0–2 score
