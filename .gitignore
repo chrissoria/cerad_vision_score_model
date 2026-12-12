@@ -66,7 +66,22 @@ pentagon/crop/**
 !pentagon/crop/**/
 !pentagon/crop/**/*.py
 !pentagon/crop/**/*.md
+praxis_crop/**
+!praxis_crop/**/
+!praxis_crop/**/*.py
+!praxis_crop/**/*.md
+# rectangles labelling: the workbook embeds participant photos; sample CSV has pids
+rectangles/**
+!rectangles/**/
+!rectangles/**/*.py
+!rectangles/**/*.md
+diamond/**
+!diamond/**/
+!diamond/**/*.py
+!diamond/**/*.md
 circle/eval/
 
 # Run logs
 *.log
+# circle v2 label corrections list photo ids: local only
+circle/circularity_corrections*.csv
