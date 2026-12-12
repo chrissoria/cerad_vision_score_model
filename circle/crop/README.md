@@ -4,7 +4,7 @@ Scores the CERAD circle drawing (CADAS items 72.1 copy and 79.1 recall) from the
 circle, +1 closed, +1 circular. Built 2026-11-28/29 (Chris / Claude). In the CADAS Stata pipeline since 2026-11-30 as
 `machine_circ_72_1_012` / `machine_circ_79_1_012` (decision 14).
 
-**Main model since 2026-12-12: v1 with a not-circular cut of 0.80** (next section). **LOCKED 2026-11-30 (Chris).**
+**Main model since 2026-12-12: v1 with a not-circular cut of 0.80, locked** (next section). **LOCKED 2026-11-30 (Chris).**
 Both checkpoints are final and set read-only. Any change is a new version with its own
 held-out evaluation and fresh check.
 
@@ -17,6 +17,11 @@ Final outputs: `cadas_crop/scores.csv`. The checkpoints are read-only, so a retr
 must write new files.
 
 ## Main model since 2026-12-12: v1 with a not-circular cut of 0.80
+
+**LOCKED 2026-12-12 (Chris).** The cut (0.80, `CUT` in `v1_threshold.py`) and its output are final;
+`cadas_crop_v1t/scores.csv` is read-only, sha256 `de1315ab2d5896e9be8f716e4ea64ddffa85179b720e7e9d3e789b607cb2f2dc`. A change is a new version with its own
+held-out check, never an edit. Next improvement, when about 30-50 more not-circular examples exist (from the triage
+review list and `circ_borderline`): retrain with that class weighted and judge on not-circular recall too.
 
 No retraining: the locked v1 scorer, but a circle is called not circular only when P(not_circular) >= 0.80
 (v1 used the largest of three probabilities). Presence and closure unchanged. `v1_threshold.py` ->
